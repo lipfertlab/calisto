@@ -92,7 +92,7 @@ mt-calibrate     # alias for the same command
 
 ## Input File Formats
 
-CALISTO supports two data formats: **plain-text** (`.txt`) and **HDF5** (`.h5`). Unit conversion factors defined in the config are applied automatically after loading.
+CALISTO supports two data formats: **plain-text** (`.txt`) and **HDF5** (`.h5`). Unit conversion factors defined in the config are applied automatically after loading. Sample data can be found at [Zenodo:23587745](https://zenodo.org/records/23587747).
 
 ### Plain-Text Files (`.txt`)
 
