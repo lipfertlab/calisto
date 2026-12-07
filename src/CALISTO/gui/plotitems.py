@@ -21,7 +21,7 @@ def _log_bars(v, plus, minus):
 
 
 class LogErrorBarItem(pyg.ErrorBarItem):
-    """ErrorBarItem that follows the plot's log axes (reviewer R1.19).
+    """ErrorBarItem that follows the plot's log axes.
 
     pyqtgraph's ErrorBarItem has no setLogMode, so on a log axis its bars are
     drawn in linear units inside a log10 view. This item keeps the linear data and

@@ -434,14 +434,13 @@ class MasterCurvePlotterWindow(QWidget):
                 QMessageBox.critical(self, "Error", str(e))
 
     def import_calibration(self):
-        """Import force calibration data from a pickle file(s)."""
+        """Import force data from exported calibration files."""
 
-        # the user can chose multiple pickle files
         path, _ = QFileDialog.getOpenFileNames(
             self,
             "Import Force Calibration Data",
             "",
-            "Pickle Files (*.pkl)",
+            "Force data (*.npz *.pkl)",
             options=QFileDialog.Options(),
         )
         if not path:

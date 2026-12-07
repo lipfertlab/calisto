@@ -5,6 +5,7 @@ from scipy.optimize import curve_fit
 from .engine import BeadType, MultiBeadMeasurement
 import yaml
 import pickle as pkl
+from pathlib import Path
 import pandas as pd
 import sys
 import multiprocessing as mp
@@ -259,13 +260,8 @@ def export_calibration(method, path, state_manager):
     fitmodel = state_manager.get_state("master_curve_model", None)
 
     fullmagpos, fullforces, _ = get_all_forces_v_magpos(state_manager)
-    data = {
-        "mag_pos": fullmagpos,
-        "forces": fullforces,
-    }
-    picklepath = path.with_suffix(".pkl")
-    with open(picklepath, "wb") as f:
-        pkl.dump(data, f)
+    np.savez(path.with_suffix(".npz"), mag_pos=fullmagpos,
+             **{f"forces_{m}": f for m, f in fullforces.items()})
 
     magposrange = np.linspace(0, 15, 100)
     if fitmodel == "Double Exponential":
@@ -366,16 +362,43 @@ def export_all_bead_data(path, state_manager):
     df.to_csv(csvpath, index=False, header=True)
 
 
+class _ArrayOnlyUnpickler(pkl.Unpickler):
+    """Reads the old .pkl exports: dicts of NumPy arrays and nothing else."""
+
+    _ALLOWED = {
+        (mod, name)
+        for mod in ("numpy.core.multiarray", "numpy._core.multiarray")
+        for name in ("_reconstruct", "scalar")
+    } | {("numpy", "ndarray"), ("numpy", "dtype")}
+
+    def find_class(self, module, name):
+        if (module, name) not in self._ALLOWED:
+            raise pkl.UnpicklingError(f"{module}.{name} is not allowed in a calibration file")
+        return super().find_class(module, name)
+
+
+def read_force_calibration_file(path):
+    """Return (mag_pos, forces) from an exported .npz, or an old .pkl export."""
+    path = Path(path)
+    if path.suffix == ".pkl":
+        with open(path, "rb") as f:
+            data = _ArrayOnlyUnpickler(f).load()
+        mag_pos, forces = data["mag_pos"], data["forces"]
+    else:
+        with np.load(path, allow_pickle=False) as data:
+            mag_pos = data["mag_pos"]
+            forces = {m: data[f"forces_{m}"] for m in ("PSD", "AV", "HV")}
+    mag_pos = np.asarray(mag_pos, dtype=float)
+    forces = {m: np.asarray(forces[m], dtype=float) for m in ("PSD", "AV", "HV")}
+    for m, f in forces.items():
+        if mag_pos.ndim != 1 or f.ndim != 2 or f.shape[0] != mag_pos.size:
+            raise ValueError(f"{path.name}: {m} forces do not match the magnet positions")
+    return mag_pos, forces
+
+
 def load_force_calibration_data(path, state_manager):
-    """
-    Load force calibration data from a pickle
-    :param path: Path to the pickle file
-    :return: DataFrame containing the force calibration data
-    """
-    with open(path, "rb") as f:
-        data = pkl.load(f)
-    mag_pos = data["mag_pos"]
-    forces = data["forces"]
+    """Add the forces of an exported calibration file to the master curve data."""
+    mag_pos, forces = read_force_calibration_file(path)
 
     ext_magpos = state_manager.get_state("ext_mag_pos")
     if ext_magpos is None:

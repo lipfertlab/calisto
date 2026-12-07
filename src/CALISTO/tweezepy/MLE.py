@@ -237,10 +237,11 @@ class MLEfit(MCMC):
         Corrected Akaike information criterion. 
     """
     def __init__(self, pedantic = True, scale_covar = False, minimizer_kwargs = {}):
-        if pedantic == False:
-            _real_np.seterr('warn')
-        elif pedantic == True:
-            _real_np.seterr('ignore')
+        # Floating-point warnings are silenced for this fit only, never process-wide.
+        with _real_np.errstate(all='ignore' if pedantic else 'warn'):
+            self._fit(scale_covar, minimizer_kwargs)
+
+    def _fit(self, scale_covar, minimizer_kwargs):
         # Fancy way of determining fit param names        
         names = signature(self.func).parameters # inspect fit function parameters
         self.names = list(names.keys()) # make list of parameter names

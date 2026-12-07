@@ -73,7 +73,7 @@ def mask_outliers(smooth_dtrc, ntrees=50, verbose=False):
     numpy.ndarray: A boolean mask where True indicates normal data and False indicates an outlier.
     """
 
-    res = IsolationForest(n_estimators=ntrees, verbose=verbose).fit_predict(
+    res = IsolationForest(n_estimators=ntrees, verbose=verbose, random_state=0x250796).fit_predict(
         np.nan_to_num(smooth_dtrc, nan=0.0)
     )
     return res == 1

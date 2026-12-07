@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QTableWidget,
 )
 from PySide6.QtCore import Qt
-import pickle
 from .rotation import RotationPlotterWindow
 from .traceplotter import TracePlotterWindow
 from .offset import OffsetPlotterWindow
@@ -36,7 +35,6 @@ from ..engines import fcalibration_engine as engine
 from ..engines.calibration_engine import prepare_multibeadmeasurement
 import numpy as np
 
-# import pickle
 
 checkmark = "\u2713"
 crossmark = "\u2717"
