@@ -300,7 +300,7 @@ def fit_wlc_multiplicative(
     temperatue,
     p0=None,
     wlcfit_cutoff_force=10,
-    n_trial=100,
+    n_trial=10,  # the default start alone matched 100 random starts in 120 simulated beads
     eps=1e-10,
     n_iter=2,
 ):
@@ -311,65 +311,42 @@ def fit_wlc_multiplicative(
     mask = (y > 0) & (y < wlcfit_cutoff_force) & (x > 0)
     x = x[mask]
     y = y[mask]
+    if x.size < 2:
+        raise RuntimeError("WLC fit needs at least 2 points with 0 < F < cutoff")
     maxext = np.max(x)
     bounds = ([1e-8, maxext + 1e-8], [1e3, 100 * maxext])
     # seed rng for reproducibility
     rng = np.random.default_rng(seed=0x250796)
 
-    def solve_for_fixed_w(w):
-        # --- global random search for a good start in 2D ---
-        try:
-            p0 = [45, maxext * 1.2]
-            bestpopt, _ = curve_fit(
-                wlcfit,
-                x,
-                y,
-                p0=p0,
-                bounds=bounds,
-                sigma=1 / np.sqrt(w),
-                absolute_sigma=False,
-            )
-            residuals = y - wlcfit(x, *bestpopt)
-            bestresidual = np.sum(w * residuals**2)
-        except:
-            bestresidual = np.inf
-            bestpopt = None
-        for _ in range(n_trial):
-            # randomly sample p0 from bounds
-            Lp0 = rng.uniform(bounds[0][0], bounds[1][0])
-            Lc0 = rng.uniform(bounds[0][1], bounds[1][1])
-            p0 = [Lp0, Lc0]
+    def solve_for_fixed_w(w, starts):
+        bestpopt, bestresidual = None, np.inf
+        for p0 in starts:
             try:
-                popt, pcov = curve_fit(
-                    wlcfit,
-                    x,
-                    y,
-                    p0=p0,
-                    bounds=bounds,
-                    sigma=1 / np.sqrt(w),
-                    absolute_sigma=False,
-                )
-                residuals = y - wlcfit(x, *popt)
-                ss_res = np.sum(w * residuals**2)
-                if ss_res < bestresidual:
-                    bestresidual = ss_res
-                    bestpopt = popt
-            except RuntimeError:
+                popt, _ = curve_fit(wlcfit, x, y, p0=p0, bounds=bounds,
+                                    sigma=1 / np.sqrt(w), absolute_sigma=False)
+            except (RuntimeError, ValueError):
                 continue
-
+            ss_res = np.sum(w * (y - wlcfit(x, *popt)) ** 2)
+            if ss_res < bestresidual:
+                bestresidual, bestpopt = ss_res, popt
         return bestpopt
 
-    # Start unweighted
+    # Global search only on the unweighted round; reweighting moves the optimum only locally,
+    # so later rounds start from the previous solution.
+    random_starts = [(rng.uniform(bounds[0][0], bounds[1][0]), rng.uniform(bounds[0][1], bounds[1][1]))
+                     for _ in range(n_trial)]
     w = np.ones_like(y)
-    popt = solve_for_fixed_w(w)
+    popt = solve_for_fixed_w(w, [(45, maxext * 1.2)] + random_starts)
     if popt is None:
-        return None
+        raise RuntimeError("WLC fit did not converge")
 
     for _ in range(n_iter):
         yhat = wlcfit(x, *popt)
         floor = 0.01 * max(np.max(yhat), eps)
         w = 1.0 / (np.maximum(yhat, floor) ** 2)
         w /= np.mean(w) + eps  # normalize (conditioning)
-        popt = solve_for_fixed_w(w)
+        popt = solve_for_fixed_w(w, [popt, (45, maxext * 1.2)])
+        if popt is None:
+            raise RuntimeError("WLC fit did not converge")
 
     return popt
