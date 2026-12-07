@@ -20,9 +20,8 @@ from PySide6.QtCore import Qt
 from pathlib import Path
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
-import engines.landing_engine as engine
-from gui.worker import WorkerManager
+from ..engines import landing_engine as engine
+from .worker import WorkerManager
 from .fcalibration import FCWindow
 
 

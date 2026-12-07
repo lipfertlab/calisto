@@ -4,7 +4,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from statsmodels.tsa.api import SimpleExpSmoothing
 from sklearn.ensemble import IsolationForest
-from tweezepy import HV, AV
+from ..tweezepy import HV, AV
 
 
 def smoothed_trace_lag_1(traces, axis, verbose=False):

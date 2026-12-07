@@ -359,44 +359,27 @@ def verify_rot_data_consistency(state_manager):
 
 
 def process_offset_filter(state_manager, min_offset, max_offset):
-    bead_specs = state_manager.get_state("bead_specs")
-    offsets = bead_specs["Offset"].to_numpy()
-    inclusion = state_manager.get_state("backup_include")
-    reasons = state_manager.get_state("backup_reason")
-    mag_beads_mask = (bead_specs["Type"] == BeadType.MAGNETIC).to_numpy()
-    # mask everything, filter works on magnetic beads
-    offsets = offsets[mag_beads_mask]
-    inclusion = inclusion[mag_beads_mask]
-    reasons = reasons[mag_beads_mask]
+    """Exclude magnetic beads whose offset lies outside [min_offset, max_offset].
 
-    offset_criterion = (offsets >= min_offset) & (offsets <= max_offset)
-    currently_excluded_by_filter = reasons == TestResult.EXCLUDED_BY_OFFSET_FILTER
-    new_inclusion = (inclusion | currently_excluded_by_filter) & offset_criterion
+    Each bead the filter excludes keeps its previous (Include, Test Result) in
+    state "offset_filter_saved"; when the range no longer excludes it, exactly that
+    state comes back. Beads already excluded for another reason
+    are not touched.
+    """
+    bead_specs = state_manager.get_state("bead_specs").copy()
+    saved = dict(state_manager.get_state("offset_filter_saved") or {})
 
-    excluded_by_filter = ~new_inclusion & inclusion
+    for bid in bead_specs.index[bead_specs["Type"] == BeadType.MAGNETIC]:
+        if bead_specs.at[bid, "Test Result"] == TestResult.EXCLUDED_BY_OFFSET_FILTER:
+            include, reason = saved.pop(bid, (True, TestResult.NOT_TESTED))
+            bead_specs.at[bid, "Include"] = include
+            bead_specs.at[bid, "Test Result"] = reason
+        offset = bead_specs.at[bid, "Offset"]
+        if bead_specs.at[bid, "Include"] and not (min_offset <= offset <= max_offset):
+            saved[bid] = (True, bead_specs.at[bid, "Test Result"])
+            bead_specs.at[bid, "Include"] = False
+            bead_specs.at[bid, "Test Result"] = TestResult.EXCLUDED_BY_OFFSET_FILTER
 
-    reasons[excluded_by_filter] = TestResult.EXCLUDED_BY_OFFSET_FILTER
-
-    bead_specs.loc[mag_beads_mask, "Test Result"] = reasons
-    bead_specs.loc[mag_beads_mask, "Include"] = new_inclusion
+    state_manager.set_state("offset_filter_saved", saved)
     state_manager.set_state("bead_specs", bead_specs)
     state_manager.set_state("measurements_outdated", True)
-
-
-def backup_inclusion_and_reason(state_manager):
-    bead_specs = state_manager.get_state("bead_specs")
-    inclusion = bead_specs["Include"].to_numpy()
-    reasons = bead_specs["Test Result"].to_numpy()
-
-    state_manager.set_state("backup_include", inclusion)
-    state_manager.set_state("backup_reason", reasons)
-
-
-def restore_inclusion_and_reason(state_manager):
-    backup_include = state_manager.get_state("backup_include")
-    backup_reason = state_manager.get_state("backup_reason")
-
-    bead_specs = state_manager.get_state("bead_specs")
-    bead_specs["Include"] = backup_include
-    bead_specs["Test Result"] = backup_reason
-    state_manager.set_state("bead_specs", bead_specs)

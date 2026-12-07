@@ -20,12 +20,11 @@ pyg.setConfigOption("foreground", "k")
 from pathlib import Path
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from engines.engine import BeadType
+from ..engines.engine import BeadType
 
-import engines.refplotter_engine as engine
-from engines.refbead_processor import choose_beads
+from ..engines import refplotter_engine as engine
+from ..engines.refbead_processor import choose_beads
 
 checkmark = "\u2713"
 crossmark = "\u2717"

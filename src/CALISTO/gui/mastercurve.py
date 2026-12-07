@@ -30,13 +30,13 @@ from itertools import cycle
 from scipy.stats import kstest
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from engines.engine import BeadType
+from ..engines.engine import BeadType
 
-import engines.calibration_engine as engine
-import engines.fit_engine as fit
-from gui.worker import WorkerManager
+from ..engines import calibration_engine as engine
+from ..engines import fit_engine as fit
+from .worker import WorkerManager
+from .plotitems import LogErrorBarItem
 
 checkmark = "\u2713"
 crossmark = "\u2717"
@@ -109,12 +109,11 @@ class MasterCurvePlotterWindow(QWidget):
     def _forces_ready(self, result):
         """Called when force computation is done (runs in GUI thread)."""
         self.fullmagpos, self.fullforces, self.measurements = result
-        failures = [f"{method}, bead {bid + 1}, magnet {m.mag_pos:g} mm: {reason}"
+        failures = [f"{method}, bead {bid}, magnet {m.mag_pos:g} mm: {reason}"
                     for m in self.measurements for (method, bid), reason in m.fit_failures.items()
                     if m[bid].good]
-        self.fit_warning_label.setText(f"{len(failures)} force fits failed; excluded from curve fitting." if failures else "")
+        self._failure_text = f"{len(failures)} force fits failed; excluded from curve fitting." if failures else ""
         self.fit_warning_label.setToolTip("\n".join(failures))
-        print("Forces ready, plotting curves...")
         self.plot_curves()
         QApplication.restoreOverrideCursor()
 
@@ -287,9 +286,13 @@ class MasterCurvePlotterWindow(QWidget):
         colors = {"PSD": "g", "AV": "r", "HV": "b"}
 
         self.fcplotter.clear()
+        notes = [getattr(self, "_failure_text", "")]
         for idx, method in enumerate(["PSD", "AV", "HV"]):
             valid = np.isfinite(fullmagpos) & np.isfinite(fullforces[method]).all(axis=1)
-            errorbar = pyg.ErrorBarItem(
+            nonpositive = int((valid & (fullforces[method][:, 0] <= 0)).sum())
+            if nonpositive:
+                notes.append(f"{method}: {nonpositive} point(s) with F ≤ 0 (extension ≤ 0) left out of the fit.")
+            errorbar = LogErrorBarItem(
                 x=fullmagpos[valid],
                 y=fullforces[method][valid, 0],
                 top=fullforces[method][valid, 1],
@@ -309,7 +312,7 @@ class MasterCurvePlotterWindow(QWidget):
             self.fcplotter.addItem(errorbar)
             fitmagpos = np.linspace(fullmagpos.min(), fullmagpos.max(), 300)
             try:
-                mask = valid.copy()
+                mask = valid & engine.usable_force_points(fullforces[method])
                 if self.force_ub is not None:
                     mask &= fullforces[method][:, 0] < self.force_ub
                 if not mask.any():
@@ -402,13 +405,14 @@ class MasterCurvePlotterWindow(QWidget):
 
             except Exception as e:
                 self.fitparemeters.pop(method, None)
-                print(f"Error fitting master curve for {method}: {e}")
+                notes.append(f"{method}: master-curve fit failed ({e}).")
                 self.fitparemeterslabel[method][0].setText("N/A")
                 self.fitparemeterslabel[method][2].setText("N/A")
                 self.fitparemeterslabel[method][1].setText("N/A")
                 self.fitparemeterslabel[method][3].setText("N/A")
                 self.fitparemeterslabel[method][4].setText("N/A")
 
+        self.fit_warning_label.setText("\n".join(w for w in notes if w))
         self.state_manager.set_state("master_curve_params", self.fitparemeters.copy())
         self._update_export_enabled()
         self.fcplotter.addLegend()

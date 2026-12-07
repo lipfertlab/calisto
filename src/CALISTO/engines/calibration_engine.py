@@ -178,6 +178,39 @@ def fit_wlc(x, y, temperatue, p0=None, wlcfit_cutoff_force=10, n_trial=100):
     return bestpopt
 
 
+FORCE_METHODS = ("PSD", "AV", "HV")
+
+
+def usable_force_points(forces):
+    """Mask of force points a calibration fit can use: finite and F > 0.
+
+    F <= 0 comes from an extension <= 0 (wrong offset or reference) and has no
+    physical meaning; the multiplicative fits must leave it out.
+    """
+    forces = np.asarray(forces, dtype=float).reshape(-1, 2)
+    return np.isfinite(forces).all(axis=1) & (forces[:, 0] > 0)
+
+
+def bead_force_curve(plateaus, methods=FORCE_METHODS):
+    """Extension and force of one bead at each plateau.
+
+    plateaus: list of (mag_pos, SingleBeadMeasurement).
+    A failed fit at one plateau gives NaN for that point and an entry in
+    `failures` (mag_pos, method, message); it never aborts the bead.
+    """
+    magpos = np.array([mp for mp, _ in plateaus], dtype=float)
+    extension = np.array([bead.get_extension()["mean"] for _, bead in plateaus], dtype=float)
+    forces = {method: np.full((len(plateaus), 2), np.nan) for method in methods}
+    failures = []
+    for k, (mp, bead) in enumerate(plateaus):
+        for method in methods:
+            try:
+                forces[method][k] = bead.get_force(method)
+            except np.linalg.LinAlgError as error:
+                failures.append((mp, method, str(error)))
+    return magpos, extension, forces, failures
+
+
 def get_all_forces_v_magpos(state_manager):
     measurements = prepare_multibeadmeasurement(state_manager)
     return compute_forces_from_measurements(measurements, state_manager)

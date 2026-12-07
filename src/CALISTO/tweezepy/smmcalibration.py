@@ -19,10 +19,10 @@ import numpy as np
 
 
 from scipy.signal import welch, detrend
-from tweezepy.allanvar import avar, totvar
-from tweezepy.hadamardvar import hvar
-from tweezepy.MLE import MLEfit, Gamma_Distribution
-from tweezepy.expressions import aliasPSD, lansdorpPSD, SMMAV, SMMHV, HV_noise
+from .allanvar import avar, totvar
+from .hadamardvar import hvar
+from .MLE import MLEfit, Gamma_Distribution
+from .expressions import aliasPSD, lansdorpPSD, SMMAV, SMMHV, HV_noise
 
 
 class calibration(MLEfit):

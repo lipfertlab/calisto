@@ -26,12 +26,11 @@ from pathlib import Path
 from itertools import cycle
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from engines.engine import BeadType
+from ..engines.engine import BeadType
 
-import engines.offset_engine as engine
-from gui.worker import WorkerManager
+from ..engines import offset_engine as engine
+from .worker import WorkerManager
 
 checkmark = "\u2713"
 crossmark = "\u2717"
@@ -304,7 +303,11 @@ class OffsetPlotterWindow(QWidget):
         trace = traces[:, id]
 
         if method == "Minimum":
-            offset = engine.get_minimum_offset(trace)
+            try:
+                offset = engine.get_minimum_offset(trace)
+            except ValueError as e:
+                QMessageBox.warning(self, "Offset", str(e))
+                return
         elif method == "GMM":
             offset = engine.get_gmm_offset(trace)
         else:

@@ -7,8 +7,7 @@ from copy import copy, deepcopy
 
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
-import tweezepy as tp
+from .. import tweezepy as tp
 from enum import Enum
 import pandas as pd
 from PySide6.QtCore import Signal, QObject
@@ -387,10 +386,14 @@ class SingleBeadMeasurement:
                 if method == "HV":
                     estimator = tp.HV
 
-                est = estimator(self.trace[self.ax], fsample=self.fs)
-                est.mlefit(
-                    radius=self.radius, tracking_error=correct_tracking_error, kT=kT
-                )
+                try:
+                    est = estimator(self.trace[self.ax], fsample=self.fs)
+                    est.mlefit(
+                        radius=self.radius, tracking_error=correct_tracking_error, kT=kT
+                    )
+                except (ZeroDivisionError, ValueError, FloatingPointError) as error:
+                    # e.g. a plateau too short for AV/HV; callers treat LinAlgError as one failed fit
+                    raise np.linalg.LinAlgError(f"Fit failed: {error}") from error
                 if not getattr(est, "success", True):
                     raise np.linalg.LinAlgError("Fit did not converge.")
                 if not np.isfinite([est.results[key] for key in ("k", "k_error", "g", "g_error")]).all():

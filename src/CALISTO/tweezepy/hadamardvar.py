@@ -21,7 +21,7 @@ except ImportError:  # pragma: no cover - numba is an optional speedup
 
 
 from warnings import warn
-from tweezepy.allanvar import m_generator, noise_id, edf_greenhall, edf_approx
+from .allanvar import m_generator, noise_id, edf_greenhall, edf_approx
 
 prange = range
 

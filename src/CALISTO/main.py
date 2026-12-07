@@ -4,7 +4,6 @@
 import sys
 from pathlib import Path
 
-sys.path.append(str(Path(__file__).resolve().parent))
 
 
 import shutil
@@ -13,8 +12,8 @@ from PySide6.QtWidgets import QApplication
 from pyqtgraph.util.garbage_collector import GarbageCollector
 
 
-import gui.landing as landing
-from engines.engine import StateManager, load_config
+from .gui import landing
+from .engines.engine import StateManager, load_config
 
 APP_NAME = "CALISTO"
 

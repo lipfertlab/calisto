@@ -31,10 +31,9 @@ from .worker import WorkerManager
 from pathlib import Path
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
-from engines.engine import FileType, BeadType
-import engines.fcalibration_engine as engine
-from engines.calibration_engine import prepare_multibeadmeasurement
+from ..engines.engine import FileType, BeadType
+from ..engines import fcalibration_engine as engine
+from ..engines.calibration_engine import prepare_multibeadmeasurement
 import numpy as np
 
 # import pickle
@@ -576,11 +575,6 @@ class FCWindow(QWidget):
             max_offset = np.inf if maxtext == "" else float(maxtext)
         except ValueError:
             return
-
-        last_mod = self.state_manager.get_state("last_modified")
-        print(last_mod)
-        if last_mod != "offset_filter":
-            engine.backup_inclusion_and_reason(self.state_manager)
 
         engine.process_offset_filter(self.state_manager, min_offset, max_offset)
         self.state_manager.set_state("offset_filter", (min_offset, max_offset))

@@ -11,11 +11,10 @@ from pathlib import Path
 from itertools import cycle
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from engines.engine import BeadType
+from ..engines.engine import BeadType
 
-import engines.magposplotter_engine as engine
+from ..engines import magposplotter_engine as engine
 
 checkmark = "\u2713"
 crossmark = "\u2717"

@@ -19,13 +19,13 @@ from pathlib import Path
 from itertools import cycle
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from engines.engine import BeadType, TestResult
+from ..engines.engine import BeadType, TestResult
 
-import engines.calibration_engine as engine
-from engines.fit_engine import fit_wlc_multiplicative, fit_double_exp_multiplicative
-from gui.worker import WorkerManager
+from ..engines import calibration_engine as engine
+from ..engines.fit_engine import fit_wlc_multiplicative, fit_double_exp_multiplicative
+from .worker import WorkerManager
+from .plotitems import LogErrorBarItem
 
 checkmark = "\u2713"
 crossmark = "\u2717"
@@ -113,6 +113,10 @@ class CalibrationPlotterWindow(QWidget):
         control_layout.addWidget(self.next_button, 2, 1)
         self.next_button.clicked.connect(self.next_bead)
 
+        self.status_label = QLabel("")
+        self.status_label.setWordWrap(True)
+        control_layout.addWidget(self.status_label, 3, 0, 1, 2)
+
         # Don't plot immediately - wait for measurements to be ready
 
         return control_group
@@ -186,10 +190,7 @@ class CalibrationPlotterWindow(QWidget):
             if self.bead_combo.count() > 0:
                 self.bead_id_changed()
         except Exception as e:
-            print(f"Error preparing measurements: {e}")
-            import traceback
-
-            traceback.print_exc()
+            self.status_label.setText(f"Could not prepare the measurements: {e}")
 
     def plot_bead(self, bead_id):
         """Plot bead data asynchronously to avoid blocking the GUI."""
@@ -217,10 +218,7 @@ class CalibrationPlotterWindow(QWidget):
                 measurement_data.append((m.mag_pos, m[bead_id].copy()))
                 self._pending_beads.append((m, getattr(m, "revision", 0), bead_id))
         except Exception as e:
-            print(f"Error preparing data: {e}")
-            import traceback
-
-            traceback.print_exc()
+            self.status_label.setText(f"Could not prepare this bead: {e}")
             return
 
         # Disable controls while computing
@@ -244,97 +242,45 @@ class CalibrationPlotterWindow(QWidget):
 
     def _compute_plot_data(self, measurement_data, temp):
         """Compute all data needed for plotting (runs in worker thread)."""
-        # All parameters are now pure Python/NumPy objects, safe to use in worker thread
         colors = {"PSD": "b", "AV": "g", "HV": "r"}
+        fullmagpos, extensions, fullforces, failures = engine.bead_force_curve(measurement_data)
 
-        # Check if we have any valid measurements
-        if len(measurement_data) == 0:
-            # Return empty data structure if no valid measurements
-            return {
-                "fullmagpos": np.array([]),
-                "extensions": np.array([]),
-                "plot_data": {
-                    method: {"forces": np.array([]), "dexp_fit": None, "wlc_fit": None}
-                    for method in ["PSD", "AV", "HV"]
-                },
-                "colors": colors,
-                "has_data": False,
-            }
+        plot_data, notes = {}, []
+        for method in engine.FORCE_METHODS:
+            forces = fullforces[method]
+            usable = engine.usable_force_points(forces)
+            nonpositive = int((np.isfinite(forces[:, 0]) & (forces[:, 0] <= 0)).sum())
+            if nonpositive:
+                notes.append(f"{method}: {nonpositive} point(s) with F ≤ 0 left out of the fits")
+            dexp = wlc = None
+            if usable.sum() >= 4:
+                try:
+                    fit = fit_double_exp_multiplicative(fullmagpos[usable], forces[usable, 0])
+                    x = np.linspace(fullmagpos[usable].min(), fullmagpos[usable].max(), 300)
+                    dexp = {"x": x, "y": engine.two_term_exp(x, fit["Fmax"], fit["tau_fast"], fit["tau_slow"], fit["c"]),
+                            "fmax": round(fit["Fmax"], 3), "l1": round(fit["tau_fast"], 3), "l2": round(fit["tau_slow"], 3)}
+                except Exception as e:
+                    notes.append(f"{method}: double-exponential fit failed ({e})")
+                try:
+                    Lp, Lc = fit_wlc_multiplicative(extensions[usable], forces[usable, 0], temp)
+                    x = np.linspace(extensions[usable].min(), extensions[usable].max(), 300)
+                    y = engine.wlcfunc(x, Lp, Lc, temp)
+                    keep = (y < forces[usable, 0].max()) & (x < Lc)
+                    wlc = {"x": x[keep], "y": y[keep], "Lp": round(Lp, 2), "Lc": round(Lc, 2)}
+                except Exception as e:
+                    notes.append(f"{method}: WLC fit failed ({e})")
+            elif len(forces):
+                notes.append(f"{method}: only {int(usable.sum())} usable point(s), no fit")
+            plot_data[method] = {"forces": forces, "dexp_fit": dexp, "wlc_fit": wlc}
 
-        # Compute extension and forces here, away from the GUI thread.
-        fullmagpos = []
-        extensions = []
-        fullforces = {"PSD": [], "AV": [], "HV": []}
-
-        for mag_pos, bead in measurement_data:
-            fullmagpos.append(mag_pos)
-            extensions.append(bead.get_extension()["mean"])
-            for method in ["PSD", "AV", "HV"]:
-                fullforces[method].append(bead.get_force(method))
-
-        fullmagpos = np.array(fullmagpos).flatten()
-        extensions = np.array(extensions).flatten()
-
-        # Prepare plot data for each method
-        plot_data = {}
-        for method in ["PSD", "AV", "HV"]:
-            fullforces[method] = np.vstack(fullforces[method])
-
-            # Fit double exponential
-            dexpfit = fit_double_exp_multiplicative(
-                fullmagpos, fullforces[method][:, 0]
-            )
-            fmax = dexpfit["Fmax"]
-            l1 = dexpfit["tau_fast"]
-            l2 = dexpfit["tau_slow"]
-            c = dexpfit["c"]
-            fitmagpos = np.linspace(fullmagpos.min(), fullmagpos.max(), 300)
-            fitforces = engine.two_term_exp(fitmagpos, fmax, l1, l2, c)
-
-            # Try to fit WLC
-            wlc_success = False
-            wlc_fitext = None
-            wlc_fitforces = None
-            Lp = Lc = None
-            try:
-                wlcfit = fit_wlc_multiplicative(
-                    extensions, fullforces[method][:, 0], temp
-                )
-                fitext = np.linspace(extensions.min(), extensions.max(), 300)
-                Lp, Lc = wlcfit
-                wlc_fitforces = engine.wlcfunc(fitext, Lp, Lc, temp)
-                mask = (wlc_fitforces < fullforces[method][:, 0].max()) & (fitext < Lc)
-                wlc_fitforces = wlc_fitforces[mask]
-                wlc_fitext = fitext[mask]
-                wlc_success = True
-            except Exception as e:
-                print(f"Error fitting WLC for {method}: {e}")
-
-            plot_data[method] = {
-                "forces": fullforces[method],
-                "dexp_fit": {
-                    "x": fitmagpos,
-                    "y": fitforces,
-                    "fmax": round(fmax, 3),
-                    "l1": round(l1, 3),
-                    "l2": round(l2, 3),
-                    "c": c,
-                },
-                "wlc_fit": {
-                    "success": wlc_success,
-                    "x": wlc_fitext,
-                    "y": wlc_fitforces,
-                    "Lp": round(Lp, 2) if Lp is not None else None,
-                    "Lc": round(Lc, 2) if Lc is not None else None,
-                },
-            }
-
+        notes += [f"{method} fit failed at {mp:g} mm: {msg}" for mp, method, msg in failures]
         return {
             "fullmagpos": fullmagpos,
             "extensions": extensions,
             "plot_data": plot_data,
             "colors": colors,
-            "has_data": True,
+            "has_data": len(measurement_data) > 0,
+            "notes": notes,
             "computed_beads": [bead for _, bead in measurement_data],
         }
 
@@ -349,7 +295,10 @@ class CalibrationPlotterWindow(QWidget):
         self.fcplotter.clear()
         self.wlcplotter.clear()
 
-        # Check if we have data to plot
+        notes = result.get("notes", [])
+        if not result.get("has_data", True):
+            notes = ["No included plateau for this bead."] + notes
+        self.status_label.setText("\n".join(notes))
         if not result.get("has_data", True):
             return
 
@@ -363,7 +312,7 @@ class CalibrationPlotterWindow(QWidget):
             forces = data["forces"]
 
             # Plot force-magpos
-            errorbar = pyg.ErrorBarItem(
+            errorbar = LogErrorBarItem(
                 x=fullmagpos,
                 y=forces[:, 0],
                 top=forces[:, 1],
@@ -384,12 +333,13 @@ class CalibrationPlotterWindow(QWidget):
 
             # Plot double exp fit
             dexp = data["dexp_fit"]
-            self.fcplotter.plot(
-                dexp["x"],
-                dexp["y"],
-                pen=pyg.mkPen(color=colors[method], width=2),
-                name=f"{method} fit: F<sub>max</sub>={dexp['fmax']} pN,\n     l<sub>1</sub>={dexp['l1']} nm\n     l<sub>2</sub>={dexp['l2']} nm",
-            )
+            if dexp is not None:
+                self.fcplotter.plot(
+                    dexp["x"],
+                    dexp["y"],
+                    pen=pyg.mkPen(color=colors[method], width=2),
+                    name=f"{method} fit: F<sub>max</sub>={dexp['fmax']} pN,\n     l<sub>1</sub>={dexp['l1']} mm\n     l<sub>2</sub>={dexp['l2']} mm",
+                )
 
             # Plot force-extension
             self.wlcplotter.plot(
@@ -401,7 +351,7 @@ class CalibrationPlotterWindow(QWidget):
                 symbolBrush=pyg.mkBrush(color=colors[method]),
                 name=method,
             )
-            errorbar2 = pyg.ErrorBarItem(
+            errorbar2 = LogErrorBarItem(
                 x=extensions,
                 y=forces[:, 0],
                 top=forces[:, 1],
@@ -413,7 +363,7 @@ class CalibrationPlotterWindow(QWidget):
 
             # Plot WLC fit if available
             wlc = data["wlc_fit"]
-            if wlc["success"]:
+            if wlc is not None:
                 self.wlcplotter.plot(
                     wlc["x"],
                     wlc["y"],
@@ -427,8 +377,7 @@ class CalibrationPlotterWindow(QWidget):
     @Slot(str, str)
     def _handle_plot_error(self, error_msg, traceback):
         """Handle errors from plotting computation."""
-        print(f"Error computing plot data: {error_msg}")
-        print(traceback)
+        self.status_label.setText(f"Could not compute forces for this bead: {error_msg}")
 
     def set_controls_enabled(self, enabled):
         """Enable or disable controls during computation."""

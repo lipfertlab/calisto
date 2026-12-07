@@ -1,4 +1,32 @@
+from typing import NamedTuple
+
 import numpy as np
+
+from ..tweezepy.allanvar import m_generator, noise_id
+
+# Same rule as the original paper states before it trusts noise_id for the
+# degrees of freedom (allanvar.avar / hadamardvar.hvar: N // m > 32). With fewer
+# averaged values the lag-1 autocorrelation is too noisy
+MIN_AVERAGED_VALUES = 32
+
+# Exponent ranges where Greenhall's exact edf exist: AV needs alpha > -3,
+# HV needs alpha > -5; both need alpha < 3 (same bounds as allanvar/hadamardvar).
+ALPHA_RANGE = {"AV": (-2, 2), "HV": (-4, 2)}
+
+
+class Stability(NamedTuple):
+    """Result of the plateau noise test.
+
+    alpha: integer noise exponent at the failing scale (or at the largest tested
+    scale if the plateau passed); NaN when no scale could be tested.
+    m: averaging factor of that scale (tau = m / fs); 0 if none tested.
+    n_averaged: number of averaged values at that scale (N // m).
+    """
+
+    stable: bool
+    alpha: float
+    m: int
+    n_averaged: int
 
 
 def table_cell_changed(bid, pid, state, status_manager):
@@ -8,77 +36,34 @@ def table_cell_changed(bid, pid, state, status_manager):
     status_manager.set_state("inclusion", include)
 
 
-def noise_id(x, af, dmin=0, dmax=2):
+def is_trace_stable(trace, method, min_averaged=MIN_AVERAGED_VALUES):
+    """Classify one plateau trace by its power-law noise exponent.
 
-    # Split time series into average positions of nonoverlapping bins
-    N = len(x)
-    x = x[: N // af * af].reshape((N // af, af))  # cut to correct lengths
-    # x = x[:N/af * af].reshape((N/af,af)) # cut to correct lengths
-    x = np.average(x, axis=1)
-    # require minimum length for time-series
-    # if N < 32:
-    #   warn(("noise_id() Can't determine noise-ID for time-series of length= %d") %len(x))
-    #  return np.nan,np.nan
-    # raise NotImplementedError
-    d = 0  # number of differentiations
-    while True:
-        r1 = np.corrcoef(x[1:], x[:-1])[0][1]
-        rho = r1 / (1.0 + r1)
-        if d >= dmin and (rho < 0.25 or d >= dmax):
-            alpha = -2.0 * (rho + d)
-            alpha_int = int(-1.0 * np.round(2 * rho) - 2.0 * d)
-            return alpha_int, alpha
-
-        else:
-            x = np.diff(x)
-            d = d + 1
-
-
-def m_generator(N, taus="octave"):
-    assert taus in ["all", "octave", "decade"]
-    if taus == "all":
-        maxn = N // 2
-        m = np.linspace(1.0, maxn, maxn, dtype="int")
-    elif taus == "octave":
-        # octave sampling break bin sizes, m, into powers of 2^n
-        maxn = int(np.floor(np.log2(N / 2)))  # m =< N/2
-        m = np.logspace(0, maxn - 1, maxn, base=2, dtype="int")  # bin sizes
-    elif taus == "decade":
-        maxn = int(np.floor(np.log10(N / 2)))
-        m = [
-            np.array([1, 2, 4]) * k
-            for k in np.logspace(0, maxn, maxn + 1, base=10, dtype="int")
-        ]
-        m = np.ravel(m)
-    return m
-
-
-def is_trace_stable(trace, method):
-    N = len(trace)
-    m = m_generator(N, taus="octave")
-
-    max_alpha = 2
-    if method == "HV":
-        n = N - 3 * m + 1
-        min_alpha = -4
-    elif method == "AV":
-        n = N - 2 * m + 1
-        min_alpha = -2
-    else:
+    The exponent is estimated with the lag-1 autocorrelation method at octave
+    averaging factors m, using only scales with more than `min_averaged`
+    averaged values. The plateau is stable if every tested scale gives an
+    exponent inside ALPHA_RANGE[method].
+    """
+    if method not in ALPHA_RANGE:
         raise ValueError("Invalid method: %s" % method)
+    min_alpha, max_alpha = ALPHA_RANGE[method]
 
-    m = m[n >= 2]
-
+    trace = np.asarray(trace, dtype=float)
+    N = len(trace)
+    if N < 2 or not np.isfinite(trace).all():
+        return Stability(False, np.nan, 0, 0)
+    m = m_generator(N, taus="octave")
+    m = m[N // m > min_averaged]
     if len(m) == 0:
-        return False, np.nan
+        return Stability(False, np.nan, 0, 0)
 
-    for mj in m:
+    alpha = np.nan
+    for mj in (int(v) for v in m):
         try:
-            alpha_int, _ = noise_id(trace, mj)
-        except:
-            return False, np.nan
+            alpha, _ = noise_id(trace, mj)
+        except (ValueError, OverflowError):  # flat (r1 NaN) or exactly alternating (r1 = -1) segment
+            return Stability(False, np.nan, mj, N // mj)
+        if alpha < min_alpha or alpha > max_alpha:
+            return Stability(False, alpha, mj, N // mj)
 
-        if alpha_int < min_alpha or alpha_int > max_alpha:
-            return False, alpha_int
-
-    return True, alpha_int
+    return Stability(True, alpha, int(m[-1]), N // int(m[-1]))

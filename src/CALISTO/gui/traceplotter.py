@@ -21,11 +21,10 @@ pyg.setConfigOption("foreground", "k")
 from pathlib import Path
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from engines.engine import BeadType
+from ..engines.engine import BeadType
 
-import engines.traceplotter_engine as engine
+from ..engines import traceplotter_engine as engine
 import numpy as np
 
 checkmark = "\u2713"
@@ -203,7 +202,7 @@ class TracePlotterWindow(QWidget):
                     time = self.state_manager.get_state("time")
                     r = beadpos[:, beadid, i]
                     if i != 2:#not z-axis
-                        r-=np.mean(r) #center x and y around 0
+                        r = r - np.mean(r)  # center x and y around 0 (new array: raw data stays untouched)
 
                     self.plot_items[ax][beadid] = pwidget.plot(
                         time, r, pen=pen, autoDownsample=True

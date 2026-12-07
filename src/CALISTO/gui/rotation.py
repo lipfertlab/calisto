@@ -22,11 +22,10 @@ from pathlib import Path
 from itertools import cycle
 import sys
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from engines.engine import BeadType, TestResult, TetherType  # AttachmentType
+from ..engines.engine import BeadType, TestResult, TetherType  # AttachmentType
 
-import engines.rotation_engine as engine
+from ..engines import rotation_engine as engine
 from PySide6.QtWidgets import QSizePolicy
 
 checkmark = "\u2713"
