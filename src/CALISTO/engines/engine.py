@@ -14,10 +14,10 @@ from PySide6.QtCore import Signal, QObject
 import yaml
 import numpy as np
 from warnings import warn
-from scipy.stats import sem, tvar
+from scipy.stats import tvar
 from collections.abc import MutableMapping
 from scipy import integrate
-from .mtstats import skewnorm_mle_fit
+from .mtstats import mean_with_error, skewnorm_mle_fit
 
 
 class FileType(Enum):
@@ -268,19 +268,13 @@ class SingleBeadMeasurement:
             or self._extension["method"] != method
         ):
 
-            self._extension = {}
-            self._extension["method"] = method
+            # "mean" holds the extension: ξ for "skew" (the mean when ξ is not distinguishable)
             if method == "skew":
                 res = skewnorm_mle_fit(self.trace[2, :])
-                self._extension["mean"] = res["location"]
-                self._extension["stderr"] = res["location_error"]
-                if not res["success"]:
-                    method = "gaussian"
-                    self._extension["method"] = method
-
-            if method == "gaussian":
-                self._extension["mean"] = np.mean(self.trace[2, :])
-                self._extension["stderr"] = sem(self.trace[2, :])
+                ext, err, skew_used = res["location"], res["location_error"], res["skew_used"]
+            else:
+                (ext, err), skew_used = mean_with_error(self.trace[2, :]), False
+            self._extension = {"method": method, "mean": ext, "stderr": err, "skew_used": skew_used}
 
             self.outdated["ext"] = False
 
