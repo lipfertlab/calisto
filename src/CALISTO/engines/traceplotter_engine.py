@@ -2,7 +2,6 @@
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 import pyqtgraph as pyg
 from .engine import BeadType, TestResult
-from bottleneck import move_median
 
 cmap64 = [
     (0, 0, 0),
@@ -98,17 +97,3 @@ def table_cell_changed(row, column, status_manager, table):
         raise ValueError("Invalid column index")
 
     status_manager.set_state("bead_specs", bead_specs)
-
-
-def filter_z_positions(value, state_manager):
-    """
-    Filter the z positions based on the value and state manager.
-    """
-    if value % 2 == 0:
-        # even
-        value += 1
-
-    beadzpos = state_manager.get_state("bead_pos")[:, :, 2].copy()
-    beadzpos = move_median(beadzpos, window=value, axis=0, min_count=1)
-    # Update the state manager with the filtered z positions
-    state_manager.set_state("bead_filtered_z_pos", beadzpos)

@@ -186,5 +186,4 @@ def aliasPSD(f,fs,a,k,e, kT = 4.1):
     PSD : array
         theoretical power spectral density.
     """
-    kT = 4.1 # thermal energy in pNnm
     return kT/(k*fs) * (np.sinh(k/(a*fs))/(np.cosh(k/(a*fs))-np.cos(2*np.pi*f/fs))) + pow(e,2)/fs

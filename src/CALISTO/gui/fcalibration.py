@@ -758,10 +758,6 @@ class FCWindow(QWidget):
 
         if state["last_modified"] == "offsets":
             self.state_manager.set_state("measurements_outdated", True)
-        if state["last_modified"] == "median_filter":
-            self.state_manager.set_state("measurements_outdated", True)
-        if state["last_modified"] == "median_filter_size":
-            self.state_manager.set_state("measurements_outdated", True)
 
         rotation_dependent_states = [
             "rot_bead_pos",

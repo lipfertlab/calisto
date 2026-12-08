@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QTableWidget,
     QCheckBox,
+    QApplication,
+    QMessageBox,
 )
 from PySide6.QtCore import Qt, Signal, QObject
 import pyqtgraph as pyg
@@ -25,6 +27,7 @@ from ..engines.engine import BeadType
 
 from ..engines import refplotter_engine as engine
 from ..engines.refbead_processor import choose_beads
+from .worker import WorkerManager
 
 checkmark = "\u2713"
 crossmark = "\u2717"
@@ -35,6 +38,7 @@ class RefPlotterWindow(QWidget):
         super().__init__()
         self.parent = parent
         self.state_manager = state_manager
+        self.worker_manager = WorkerManager(self)
         self.state_manager.stateChanged.connect(parent.on_state_changed)
         self.plot_items = {
             int(True): {"x": {}, "y": {}, "z": {}},
@@ -188,7 +192,20 @@ class RefPlotterWindow(QWidget):
         # reshape to [bead, time, axis]
         beadpos = beadpos.transpose([1, 0, 2])
         axis = self.state_manager.get_state("axis")
-        chosen_mask = choose_beads(beadpos, axis)
+        # choose_beads takes seconds on long recordings; keep the window responsive
+        self.auto_identify_button.setEnabled(False)
+        self.auto_identify_button.setText("Identifying reference beads…")
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        self.worker_manager.run_async(
+            choose_beads,
+            beadpos,
+            axis,
+            on_result=self._apply_reference_selection,
+            on_error=self._identify_failed,
+            on_finished=self._identify_finished,
+        )
+
+    def _apply_reference_selection(self, chosen_mask):
 
         # block signals to avoid triggering the plot_state_changed function
 
@@ -199,6 +216,18 @@ class RefPlotterWindow(QWidget):
                 i, 1, self.state_manager, self.bead_table, self.refids, agent="algo"
             )
         self.select_all()
+
+    def _identify_failed(self, error_msg, traceback):
+        QMessageBox.warning(self, "Reference bead identification failed", error_msg)
+
+    def _identify_finished(self):
+        QApplication.restoreOverrideCursor()
+        self.auto_identify_button.setText("Identify Suitable Reference Beads")
+        self.auto_identify_button.setEnabled(True)
+
+    def closeEvent(self, event):
+        self.worker_manager.cleanup()
+        event.accept()
 
     def include_all(self):
         for i in range(self.bead_table.rowCount()):

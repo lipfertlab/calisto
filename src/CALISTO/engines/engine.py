@@ -14,9 +14,7 @@ from PySide6.QtCore import Signal, QObject
 import yaml
 import numpy as np
 from warnings import warn
-from scipy.stats import tvar
 from collections.abc import MutableMapping
-from scipy import integrate
 from .mtstats import mean_with_error, skewnorm_mle_fit
 
 
@@ -121,8 +119,7 @@ class StateManager(QObject):
             )
 
     def set_state(self, key, value):
-        if key in {"bead_pos", "plateaus", "mag_pos", "bead_filtered_z_pos",
-                   "median_filter", "median_filter_size"}:
+        if key in {"bead_pos", "plateaus", "mag_pos"}:
             self._measurement_source_revision = getattr(self, "_measurement_source_revision", 0) + 1
         self._state[key] = value
         self._state["last_modified"] = key
@@ -300,7 +297,7 @@ class SingleBeadMeasurement:
         TODO: Fill
         """
         assert type(method) == str
-        assert method in ["PSD", "AV", "HV", "auto", "naive", "fusion"]
+        assert method in ["PSD", "AV", "HV"]
 
         if self.refbead:
             raise Exception("Attempt to extract EoM parameters from reference bead")
@@ -319,85 +316,34 @@ class SingleBeadMeasurement:
 
         if method not in self._EoMparams.keys():
 
-            if method == "fusion":
-                self.outdated["eom"] = False
+            trace = self.trace[self.ax]
+            if not np.isfinite(trace).all() or np.var(trace) == 0:
+                raise np.linalg.LinAlgError("Trace is non-finite or has no fluctuations.")
+            if method == "PSD":
+                estimator = tp.PSD
+            if method == "AV":
+                estimator = tp.AV
+            if method == "HV":
+                estimator = tp.HV
 
-                _, _, psdres = self.get_EoM_parameters("PSD", correct_tracking_error, kT=kT)
-                _, _, avres = self.get_EoM_parameters("AV", correct_tracking_error, kT=kT)
-                _, _, hvres = self.get_EoM_parameters("HV", correct_tracking_error, kT=kT)
+            try:
+                est = estimator(self.trace[self.ax], fsample=self.fs)
+                est.mlefit(
+                    radius=self.radius, tracking_error=correct_tracking_error, kT=kT
+                )
+            except (ZeroDivisionError, ValueError, FloatingPointError) as error:
+                # e.g. a plateau too short for AV/HV; callers treat LinAlgError as one failed fit
+                raise np.linalg.LinAlgError(f"Fit failed: {error}") from error
+            if not getattr(est, "success", True):
+                raise np.linalg.LinAlgError("Fit did not converge.")
+            if not np.isfinite([est.results[key] for key in ("k", "k_error", "g", "g_error")]).all():
+                raise np.linalg.LinAlgError("Non-finite fit parameters or uncertainties.")
+            if method == "PSD":
+                est.results["k"] = np.abs(
+                    est.results["k"]
+                )  # PSD is quadratic in kappa, take the positive value
 
-                ress = [psdres, avres, hvres]
-
-                ks = np.array([r["k"] for r in ress])
-                kerrs = np.array([r["k_error"] for r in ress])
-                gs = np.array([r["g"] for r in ress])
-                gerrs = np.array([r["g_error"] for r in ress])
-
-                # Guard against zero errors causing inf/NaN in inverse-variance weighting
-                kerrs = np.where(kerrs == 0, np.nan, kerrs)
-                gerrs = np.where(gerrs == 0, np.nan, gerrs)
-
-                kvar = 1.0 / np.nansum(kerrs ** (-2))
-                k = kvar * np.nansum(ks * kerrs ** (-2))
-
-                gvar = 1.0 / np.nansum(gerrs ** (-2))
-                g = gvar * np.nansum(gs * gerrs ** (-2))
-
-                res = {
-                    "k": k,
-                    "k_error": np.sqrt(kvar),
-                    "g": g,
-                    "g_error": np.sqrt(gvar),
-                }
-                self._EoMparams[method] = res
-            elif method == "auto":
-                self.outdated["eom"] = False
-                _, _, autores = self.get_EoM_parameters("AV", correct_tracking_error, kT=kT)
-                _, _, hvres = self.get_EoM_parameters("HV", correct_tracking_error, kT=kT)
-
-                if hvres["AICc"] < autores["AICc"]:
-                    autores = hvres
-
-                self._EoMparams[method] = autores
-            elif method == "naive":
-                variance = tvar(self.trace[self.ax])
-                variance_err = variance / np.sqrt(0.5 * (len(self.trace[self.ax]) - 1))
-
-                kest = kT / variance if variance != 0 else np.nan
-                kerr = kest * np.sqrt(variance_err) / variance if variance != 0 else np.nan
-
-                res = {"k": kest, "k_error": kerr, "g": np.nan, "g_error": np.nan}
-                self._EoMparams[method] = res
-
-            else:
-                trace = self.trace[self.ax]
-                if not np.isfinite(trace).all() or np.var(trace) == 0:
-                    raise np.linalg.LinAlgError("Trace is non-finite or has no fluctuations.")
-                if method == "PSD":
-                    estimator = tp.PSD
-                if method == "AV":
-                    estimator = tp.AV
-                if method == "HV":
-                    estimator = tp.HV
-
-                try:
-                    est = estimator(self.trace[self.ax], fsample=self.fs)
-                    est.mlefit(
-                        radius=self.radius, tracking_error=correct_tracking_error, kT=kT
-                    )
-                except (ZeroDivisionError, ValueError, FloatingPointError) as error:
-                    # e.g. a plateau too short for AV/HV; callers treat LinAlgError as one failed fit
-                    raise np.linalg.LinAlgError(f"Fit failed: {error}") from error
-                if not getattr(est, "success", True):
-                    raise np.linalg.LinAlgError("Fit did not converge.")
-                if not np.isfinite([est.results[key] for key in ("k", "k_error", "g", "g_error")]).all():
-                    raise np.linalg.LinAlgError("Non-finite fit parameters or uncertainties.")
-                if method == "PSD":
-                    est.results["k"] = np.abs(
-                        est.results["k"]
-                    )  # PSD is quadratic in kappa, take the positive value
-
-                self._EoMparams[method] = est.results
+            self._EoMparams[method] = est.results
         self.outdated["eom"] = False
 
         kappa = [self._EoMparams[method]["k"], self._EoMparams[method]["k_error"]]
@@ -408,7 +354,7 @@ class SingleBeadMeasurement:
     def get_force(self, method, correct_tracking_error=False):
 
         assert type(method) == str
-        assert method in ["PSD", "AV", "HV", "auto", "naive", "fusion"]
+        assert method in ["PSD", "AV", "HV"]
 
         kappa, _, _ = self.get_EoM_parameters(method, correct_tracking_error)
         if method not in self._force.keys() or self.outdated["force"]:
@@ -425,26 +371,6 @@ class SingleBeadMeasurement:
             self.outdated["force"] = False
 
         return self._force[method]
-
-    def get_power_ratio(self, method, correct_tracking_error=False, kT=None):
-        kT = self.kT if kT is None else float(kT)
-        k, g, _ = self.get_EoM_parameters(
-            method, correct_tracking_error=correct_tracking_error, kT=kT
-        )
-        if g[0] == 0 or k[0] == 0:
-            return np.nan
-        cA = kT / (2.0 * np.pi * np.pi * g[0])
-        fc = k[0] / (2.0 * np.pi * g[0])
-        fn = 0.5 * self.fs
-
-        power_sig = 2.0 * (cA / fc) * np.arctan(fn / fc)
-        power_trace = (
-            integrate.simpson(self.trace[self.ax] ** 2, dx=1.0 / self.fs)
-            * self.fs
-            / self.trace[self.ax].size
-        )
-
-        return power_sig / power_trace
 
 
 class MultiBeadMeasurement(MutableMapping):
@@ -612,33 +538,6 @@ class MultiBeadMeasurement(MutableMapping):
             ]  # yes, this is wrong, but this is here for compatibility with older versions
         return self.extension
 
-    def get_power_ratios(
-        self, method, correct_tracking_error=False, onlygoodbeads=True, kT=None
-    ):
-        prs = []
-        for bead in self.bead.values():
-            if (not bead.refbead) and ((not onlygoodbeads) or bead.good):
-                pr = bead.get_power_ratio(
-                    method, correct_tracking_error=correct_tracking_error, kT=kT
-                )
-                prs.append(pr)
-
-        prs = np.array(prs)
-        pr_mean = np.mean(prs)
-        pr_var = tvar(prs)
-        pr_err = np.sqrt(pr_var / prs.size)
-
-        return pr_mean, pr_err, prs
-
-    def get_mean_extension(self, recalculate=False):
-        ext = np.mean(self.extension["mean"])
-        ext_e = (
-            np.sqrt(np.sum(self.extension["stderr"] ** 2))
-            / self.extension["stderr"].size
-        )
-
-        return ext, ext_e
-
     def get_EoM_parameters(
         self, method, correct_tracking_error=False, onlygoodbeads=True
     ):
@@ -661,7 +560,7 @@ class MultiBeadMeasurement(MutableMapping):
         TODO: Fill
         """
         assert type(method) == str
-        assert method in ["PSD", "AV", "HV", "auto", "naive", "fusion"]
+        assert method in ["PSD", "AV", "HV"]
 
         kappas = []  # kappa, kappa_error
         gammas = []  # gamma, gamma_error
@@ -686,7 +585,7 @@ class MultiBeadMeasurement(MutableMapping):
     def get_forces(self, method, recalculate=False, onlygoodbeads=True):
 
         assert type(method) == str
-        assert method in ["PSD", "AV", "HV", "naive", "fusion"]
+        assert method in ["PSD", "AV", "HV"]
 
         selection = (onlygoodbeads, tuple((bid, bead.good) for bid, bead in self.bead.items()))
         if getattr(self, "_force_selection", None) != selection:

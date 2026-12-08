@@ -22,9 +22,9 @@ __version__ = "unknown version"
 # __version__ = pkginfo["version"]
 __all__ = [
     "AV",
-    "HV" "PSD",
+    "HV",
+    "PSD",
     "simulate_trace",
     "downsampled_trace",
-    "load_trajectory",
     "__version__",
 ]

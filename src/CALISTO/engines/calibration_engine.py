@@ -1,31 +1,12 @@
 # CALISTO — Copyright (C) 2026 Alptuğ Ulugöl and Stefanie Pritzl
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 import numpy as np
-from scipy.optimize import curve_fit
 from .engine import BeadType, MultiBeadMeasurement
+from .fit_engine import wlcfunc  # re-exported: gui/calibration.py uses engine.wlcfunc
 import yaml
 import pickle as pkl
 from pathlib import Path
 import pandas as pd
-import sys
-import multiprocessing as mp
-
-# Module-level shared data for fork-based workers (zero-copy via COW)
-_fork_measurements = None
-
-
-def _compute_forces_worker(arg):
-    """Compute PSD/AV/HV forces for one measurement.
-
-    arg is an int index (fork) referencing _fork_measurements,
-    or a MultiBeadMeasurement directly (spawn).
-    """
-    m = _fork_measurements[arg] if isinstance(arg, int) else arg
-    forces = {}
-    for method in ["PSD", "AV", "HV"]:
-        forces[method] = m.get_forces(method)
-    return m.mag_pos, forces
-
 
 def prepare_multibeadmeasurement(state_manager):
 
@@ -42,8 +23,7 @@ def prepare_multibeadmeasurement(state_manager):
     options = (state_manager.get_state("fsample"), state_manager.get_state("axis"),
                state_manager.get_state("bead_radius"),
                1.3806503e-2 * state_manager.get_state("temperature"))
-    filtered = state_manager.get_state("bead_filtered_z_pos") if state_manager.get_state("median_filter") else None
-    sources = (bead_pos, plateaus, zmag_pos, filtered)
+    sources = (bead_pos, plateaus, zmag_pos)
     source_revision = getattr(state_manager, "_measurement_source_revision", 0)
     previous = getattr(state_manager, "_measurement_inputs", None)
     reusable = (measurements is not None and previous is not None
@@ -92,8 +72,6 @@ def prepare_multibeadmeasurement(state_manager):
             traces = bead_pos[pl].transpose(1, 2, 0)
             if np.shares_memory(traces, bead_pos):
                 traces = traces.copy()
-            if filtered is not None:
-                traces[:, 2, :] = filtered[pl].T
             traces[:, 2, :] -= offsets[:, None]
             m = MultiBeadMeasurement(
                 options[0], zmag_pos[pl].mean(), 0.0, options[1], traces,
@@ -117,66 +95,6 @@ def two_term_exp(x, fmax, l1, l2, c):
 
 def single_exp(x, fmax, l1):
     return fmax * np.exp(-x / l1)
-
-
-def wlcfunc(ext, Lp, Lc, T):
-    """
-    % Given a vector of extensions and the parameter
-    % Lp = persistence length  (in nano-m)
-    % Lc = contour length      (in nano-m)
-    % T  = absolute temperature (in Kelvin)
-    % This function returns the forces computed from a
-    % 7 parameter model of the WLC,
-    % using the model by Bouchiat, et al. Biophys J 76:409 (1999)
-    """
-    kT = 1.3806503e-2 * T  # k_B T in units pN nano-m
-    z_scaled = ext / Lc
-    coef = np.array(
-        [-0.25, 1, -0.5164228, -2.737418, 16.07497, -38.87607, 39.49944, -14.17718]
-    )
-    Fwlc = 1.0 / (4.0 * (1.0 - z_scaled) ** 2)
-    for p, a in enumerate(coef):
-        Fwlc += a * z_scaled**p
-    return Fwlc * kT / Lp
-
-
-def fit_wlc(x, y, temperatue, p0=None, wlcfit_cutoff_force=10, n_trial=100):
-    wlcfit = lambda x, Lp, Lc: wlcfunc(x, Lp, Lc, temperatue)
-    mask = (y > 0) & (y < wlcfit_cutoff_force) & (x > 0)
-
-    maxext = np.max(x[mask])
-    bounds = ([1e-8, maxext + 1e-8], [1e3, 100 * maxext])
-
-    if p0 is not None:
-        popt, pcov = curve_fit(wlcfit, x[mask], y[mask], p0=p0, bounds=bounds)
-        return popt
-
-    # seed rng for reproducibility
-    rng = np.random.default_rng(seed=0x250796)
-    try:
-        p0 = [45, maxext * 1.2]
-        bestpopt, _ = curve_fit(wlcfit, x[mask], y[mask], p0=p0, bounds=bounds)
-        residuals = y[mask] - wlcfit(x[mask], *bestpopt)
-        bestresidual = np.sum(residuals**2)
-    except:
-        bestresidual = np.inf
-        bestpopt = None
-    for _ in range(n_trial):
-        # randomly sample p0 from bounds
-        Lp0 = rng.uniform(bounds[0][0], bounds[1][0])
-        Lc0 = rng.uniform(bounds[0][1], bounds[1][1])
-        p0 = [Lp0, Lc0]
-        try:
-            popt, pcov = curve_fit(wlcfit, x[mask], y[mask], p0=p0, bounds=bounds)
-            residuals = y[mask] - wlcfit(x[mask], *popt)
-            ss_res = np.sum(residuals**2)
-            if ss_res < bestresidual:
-                bestresidual = ss_res
-                bestpopt = popt
-        except RuntimeError:
-            continue
-
-    return bestpopt
 
 
 FORCE_METHODS = ("PSD", "AV", "HV")

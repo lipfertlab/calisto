@@ -4,7 +4,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 from statsmodels.tsa.api import SimpleExpSmoothing
 from sklearn.ensemble import IsolationForest
-from ..tweezepy import HV, AV
 
 
 def smoothed_trace_lag_1(traces, axis, verbose=False):
@@ -110,22 +109,6 @@ def get_smooth_mean_trace(traces):
     return smooth_mgrb
 
 
-def get_smooth_trace(trace):
-    smooth_trace = trace.copy()
-    fit = SimpleExpSmoothing(trace[:, 0], initialization_method="estimated").fit()
-    if fit.mle_retvals.success:
-        smooth_trace[:, 0] = fit.fittedvalues
-    fit = SimpleExpSmoothing(trace[:, 1], initialization_method="estimated").fit()
-    if fit.mle_retvals.success:
-        smooth_trace[:, 1] = fit.fittedvalues
-    fit = SimpleExpSmoothing(trace[:, 2], initialization_method="estimated").fit()
-    if fit.mle_retvals.success:
-        smooth_trace[:, 2] = fit.fittedvalues
-    smooth_trace[:, 0] -= np.mean(smooth_trace[:, 0])
-    smooth_trace[:, 1] -= np.mean(smooth_trace[:, 1])
-    return smooth_trace
-
-
 def choose_beads(traces, axis, verbose=False):
     """
     This function applies a series of operations to the input traces to select and process the data.
@@ -160,40 +143,3 @@ def choose_beads(traces, axis, verbose=False):
     gbmask[gbmask] = mask_outliers(smooth_dtrc, ntrees=200, verbose=verbose)
 
     return gbmask
-
-
-def get_noise_profile(traces, fsample):
-    """
-    This function calculates the noise profile of the input traces. It iterates over the traces,
-    applies the HV estimator to each trace, and performs a maximum likelihood estimation (MLE) fit
-    using the 'noiseHV' function. If the support of the MLE fit is greater than 0.95, the results
-    of the fit are stored. The function then calculates the mean of each parameter of the fit results
-    across all stored results.
-
-    Parameters:
-    traces (numpy.ndarray): The input traces to be processed. It should be a 2D array where the first dimension corresponds
-    to different traces and the second dimension corresponds to different channels.
-    fsample (float): The sampling frequency of the traces.
-
-    Returns:
-    numpy.ndarray: The mean of each parameter of the fit results across all stored results.
-    """
-    fitres = []
-    for reftrc in traces:
-        est = HV(reftrc[:, 1], fsample)
-        est.mlefit(fitfunc="noiseHV", guess=[1e-2, 1e-2, 1e-1, 0, 0])
-        if est.results["support"] > 0.95:
-            fitres.append(est.results)
-    eps = np.zeros(5)
-    for res in fitres:
-        eps[0] += res["h_m2"]
-        eps[1] += res["h_m1"]
-        eps[2] += res["h0"]
-        eps[3] += res["h1"]
-        eps[4] += res["h2"]
-
-    if len(fitres) == 0:
-        return eps  # return zeros if no fits passed the support threshold
-    eps = eps / len(fitres)
-
-    return eps
