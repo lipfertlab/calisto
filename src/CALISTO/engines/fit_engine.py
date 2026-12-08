@@ -3,7 +3,7 @@
 from math import floor
 
 import numpy as np
-from scipy.optimize import minimize_scalar, minimize, lsq_linear, curve_fit
+from scipy.optimize import minimize_scalar, minimize, curve_fit
 
 
 def fit_single_exp_multiplicative(t, y, n_grid=400, n_iter=2, eps=1e-12):
@@ -91,13 +91,10 @@ def _taus_from_uv(u, v):
 
 def _weighted_nnls_AB(t, y, tau_f, tau_s, w, eps=1e-12):
     """
-    Solve min_{A,B>=0} sum_i w_i (A*phi_f + B*phi_s - y)^2
-    using a numerically stable bounded least-squares solver.
+    Solve min_{A,B>=0} sum_i w_i (A*phi_f + B*phi_s - y)^2 exactly.
 
-    Fixes NNLS maxiter issues by:
-      - clipping extreme weights
-      - scaling columns
-      - using lsq_linear(bounds=(0,inf))
+    Extreme weights are clipped first; with two unknowns the bounded problem
+    has a closed-form solution (KKT cases), so no iterative solver is needed.
     """
     t = np.asarray(t, float)
     y = np.asarray(y, float)
@@ -123,17 +120,24 @@ def _weighted_nnls_AB(t, y, tau_f, tau_s, w, eps=1e-12):
     Xw = X * sw[:, None]
     yw = y * sw
 
-    # Column scaling for conditioning
-    col_norm = np.linalg.norm(Xw, axis=0) + eps
-    Xws = Xw / col_norm[None, :]
-
-    # Bounded linear least squares (nonnegative)
-    res = lsq_linear(Xws, yw, bounds=(0.0, np.inf), method="trf", lsmr_tol="auto")
-    x = res.x / col_norm  # unscale
-
-    A = float(max(0.0, x[0]))
-    B = float(max(0.0, x[1]))
-    return A, B
+    # Exact NNLS for two columns (KKT): the unconstrained minimum if both amplitudes
+    # are >= 0, otherwise the better one-column fit. No iteration, no tolerance.
+    G = Xw.T @ Xw
+    b = Xw.T @ yw
+    det = G[0, 0] * G[1, 1] - G[0, 1] ** 2
+    if det > 1e-14 * G[0, 0] * G[1, 1]:  # skip near-collinear columns (tau_f ~ tau_s)
+        A = (G[1, 1] * b[0] - G[0, 1] * b[1]) / det
+        B = (G[0, 0] * b[1] - G[0, 1] * b[0]) / det
+        if A >= 0.0 and B >= 0.0:
+            return float(A), float(B)
+    best = (0.0, 0.0, float(yw @ yw))
+    for j in (0, 1):
+        c = max(0.0, b[j] / G[j, j]) if G[j, j] > 0 else 0.0
+        r = yw - c * Xw[:, j]
+        ss = float(r @ r)
+        if ss < best[2]:
+            best = (c, 0.0, ss) if j == 0 else (0.0, c, ss)
+    return float(best[0]), float(best[1])
 
 
 def fit_double_exp_multiplicative(

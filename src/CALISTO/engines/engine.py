@@ -315,41 +315,73 @@ class SingleBeadMeasurement:
         self._eom_options = options
 
         if method not in self._EoMparams.keys():
-
-            trace = self.trace[self.ax]
-            if not np.isfinite(trace).all() or np.var(trace) == 0:
-                raise np.linalg.LinAlgError("Trace is non-finite or has no fluctuations.")
-            if method == "PSD":
-                estimator = tp.PSD
-            if method == "AV":
-                estimator = tp.AV
-            if method == "HV":
-                estimator = tp.HV
-
-            try:
-                est = estimator(self.trace[self.ax], fsample=self.fs)
-                est.mlefit(
-                    radius=self.radius, tracking_error=correct_tracking_error, kT=kT
-                )
-            except (ZeroDivisionError, ValueError, FloatingPointError) as error:
-                # e.g. a plateau too short for AV/HV; callers treat LinAlgError as one failed fit
-                raise np.linalg.LinAlgError(f"Fit failed: {error}") from error
-            if not getattr(est, "success", True):
-                raise np.linalg.LinAlgError("Fit did not converge.")
-            if not np.isfinite([est.results[key] for key in ("k", "k_error", "g", "g_error")]).all():
-                raise np.linalg.LinAlgError("Non-finite fit parameters or uncertainties.")
-            if method == "PSD":
-                est.results["k"] = np.abs(
-                    est.results["k"]
-                )  # PSD is quadratic in kappa, take the positive value
-
-            self._EoMparams[method] = est.results
+            self._EoMparams[method] = self._fit(method, correct_tracking_error, kT).results
         self.outdated["eom"] = False
+        if "error" in self._EoMparams[method]:  # failed fit stored by parallel_fits
+            raise np.linalg.LinAlgError(self._EoMparams[method]["error"])
 
         kappa = [self._EoMparams[method]["k"], self._EoMparams[method]["k_error"]]
         gamma = [self._EoMparams[method]["g"], self._EoMparams[method]["g_error"]]
 
         return kappa, gamma, self._EoMparams[method]
+
+    def _fit(self, method, correct_tracking_error=False, kT=None):
+        """Run one PSD/AV/HV fit of this trace; return the fitted tweezepy estimator."""
+        trace = self.trace[self.ax]
+        if not np.isfinite(trace).all() or np.var(trace) == 0:
+            raise np.linalg.LinAlgError("Trace is non-finite or has no fluctuations.")
+        if method == "PSD":
+            estimator = tp.PSD
+        if method == "AV":
+            estimator = tp.AV
+        if method == "HV":
+            estimator = tp.HV
+
+        try:
+            est = estimator(self.trace[self.ax], fsample=self.fs)
+            est.mlefit(
+                radius=self.radius, tracking_error=correct_tracking_error, kT=kT
+            )
+        except (ZeroDivisionError, ValueError, FloatingPointError) as error:
+            # e.g. a plateau too short for AV/HV; callers treat LinAlgError as one failed fit
+            raise np.linalg.LinAlgError(f"Fit failed: {error}") from error
+        if not getattr(est, "success", True):
+            raise np.linalg.LinAlgError("Fit did not converge.")
+        if not np.isfinite([est.results[key] for key in ("k", "k_error", "g", "g_error")]).all():
+            raise np.linalg.LinAlgError("Non-finite fit parameters or uncertainties.")
+        if method == "PSD":
+            est.results["k"] = np.abs(
+                est.results["k"]
+            )  # PSD is quadratic in kappa, take the positive value
+        return est
+
+    def plateau_record(self, method):
+        """Everything one fit of this plateau is based on, for inspection.
+
+        Refits on every call (the PSD data has N/2 points, too large to keep for
+        every bead and plateau). A failed fit gives status "fit failed" and the
+        reason, with the trace still included. Fits without tracking error.
+        """
+        trace = self.trace[self.ax]
+        ext = self.get_extension()
+        record = {
+            "method": method, "axis": self.ax, "fs": self.fs, "n_samples": trace.size,
+            "duration": trace.size / self.fs, "trace": trace, "z_trace": self.trace[2],
+            "extension": ext["mean"], "extension_error": ext["stderr"],
+            "status": "fitted", "reason": "",
+        }
+        try:
+            kappa, _, _ = self.get_EoM_parameters(method)  # cached values the forces use
+            est = self._fit(method, kT=self.kT)  # same deterministic fit, kept for its curves
+        except np.linalg.LinAlgError as error:
+            record.update(status="fit failed", reason=str(error))
+            return record
+        force = self.get_force(method)
+        record.update({key: est.data[key] for key in ("x", "y", "yerr", "yfit", "residuals")})
+        record.update({key: est.results[key] for key in ("g", "g_error", "chi2", "redchi2", "p-value")})
+        record.update(k=kappa[0], k_error=kappa[1], force=force[0], force_error=force[1],
+                      n_points=len(est.data["x"]))
+        return record
 
     def get_force(self, method, correct_tracking_error=False):
 

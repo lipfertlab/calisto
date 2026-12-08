@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QTableWidget,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from .rotation import RotationPlotterWindow
 from .traceplotter import TracePlotterWindow
 from .offset import OffsetPlotterWindow
@@ -32,7 +32,7 @@ import sys
 
 from ..engines.engine import FileType, BeadType
 from ..engines import fcalibration_engine as engine
-from ..engines.calibration_engine import prepare_multibeadmeasurement
+from ..engines.calibration_engine import prepare_multibeadmeasurement, precompute_fits
 import numpy as np
 
 
@@ -49,6 +49,10 @@ class FCWindow(QWidget):
         
         # Initialize worker manager
         self.worker_manager = WorkerManager(self)
+        # Background fits start shortly after the last change of an input they depend on
+        self._precompute_generation = 0
+        self._precompute_timer = QTimer(self, singleShot=True, interval=1000)
+        self._precompute_timer.timeout.connect(self.start_precompute)
         self.state_manager.stateChanged.connect(self.on_state_changed)
 
         self.parent = parent
@@ -104,6 +108,8 @@ class FCWindow(QWidget):
         return col
 
     def closeEvent(self, event):
+        self._precompute_timer.stop()
+        self._precompute_generation += 1  # stops a running background job
         self.worker_manager.cleanup()
         if self.parent is not None:
             self.parent.show()
@@ -400,7 +406,11 @@ class FCWindow(QWidget):
             self.force_calibration_curve_button_clicked
         )
         form_layout.addWidget(self.force_calibration_curve_button, 2, 0)
+
+        self.precompute_label = QLabel()
+        form_layout.addWidget(self.precompute_label, 3, 0)
         self.get_force_calibration_status()
+        self._precompute_timer.start()
         return self.force_calibration_box
 
     def create_tablecol(self):
@@ -747,7 +757,49 @@ class FCWindow(QWidget):
         QGuiApplication.restoreOverrideCursor()
         QMessageBox.critical(self, "Error", f"Error loading data file: {error_msg}")
 
+    PRECOMPUTE_INPUTS = {"bead_pos", "plateaus", "mag_pos", "bead_specs", "inclusion", "fsample",
+                         "axis", "bead_radius", "temperature", "offsets"}
+
+    def start_precompute(self):
+        """Fit all magnetic beads in the background once the fits' inputs are known.
+
+        PSD/AV/HV need data, settings, plateaus and reference beads; the extension
+        also needs the offsets. "Forces per Bead" and the master curve then find
+        the results in the measurement caches.
+        """
+        self._precompute_generation += 1
+        generation = self._precompute_generation
+        sm = self.state_manager
+        spec = sm.get_state("bead_specs")
+        inputs = ("plateaus", "mag_pos", "bead_pos", "inclusion", "fsample", "axis", "bead_radius", "temperature")
+        if (any(sm.get_state(key) is None for key in inputs) or spec is None
+                or not ((spec["Type"] == BeadType.REFERENCE) & spec["Include"]).any()
+                or not (spec["Type"] == BeadType.MAGNETIC).any()):
+            self.precompute_label.setText("")
+            return
+        need_ext = not spec.loc[spec["Type"] == BeadType.MAGNETIC, "Offset"].isnull().any()
+        if sm.get_state("axis") == 2 and not need_ext:
+            return  # z fits would be redone after the offsets change z
+        try:
+            measurements = prepare_multibeadmeasurement(sm)
+        except Exception as error:
+            self.precompute_label.setText(f"Background fits not started: {error}")
+            return
+        self.worker_manager.run_async(
+            precompute_fits, measurements, need_ext,
+            lambda: self._precompute_generation != generation,
+            use_progress=True,
+            on_progress=lambda percent, text: generation == self._precompute_generation
+            and self.precompute_label.setText(f"Fitting in the background: {text}"),
+            on_result=lambda _: generation == self._precompute_generation
+            and self.precompute_label.setText("Background fits done" if need_ext
+                                              else "Background fits done (extensions wait for the offsets)"),
+            on_error=lambda message, _: self.precompute_label.setText(f"Background fits failed: {message}"),
+        )
+
     def on_state_changed(self, state):
+        if state.get("last_modified") in self.PRECOMPUTE_INPUTS:
+            self._precompute_timer.start()
         self.get_force_calibration_status()
 
         if state["last_modified"] == "bead_specs":

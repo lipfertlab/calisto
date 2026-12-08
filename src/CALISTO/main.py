@@ -14,6 +14,7 @@ from pyqtgraph.util.garbage_collector import GarbageCollector
 
 from .gui import landing
 from .engines.engine import StateManager, load_config
+from .engines.parallel_fits import limit_blas_threads
 
 APP_NAME = "CALISTO"
 
@@ -36,6 +37,7 @@ def ensure_user_config_exists():
 
 
 def main():
+    limit_blas_threads()
     config_path = ensure_user_config_exists()
     config = load_config(config_path)
     print(f"Using config file: {config_path}")

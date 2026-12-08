@@ -2,6 +2,7 @@
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 import numpy as np
 from .engine import BeadType, MultiBeadMeasurement
+from . import parallel_fits
 from .fit_engine import wlcfunc  # re-exported: gui/calibration.py uses engine.wlcfunc
 import yaml
 import pickle as pkl
@@ -15,7 +16,8 @@ def prepare_multibeadmeasurement(state_manager):
     zmag_pos = state_manager.get_state("mag_pos")
     bead_pos = state_manager.get_state("bead_pos")
     bead_spec = state_manager.get_state("bead_specs")
-    offsets = bead_spec["Offset"].to_numpy().copy()
+    # Offsets not set yet count as 0: the fits can start early, and a later offset is applied as a difference
+    offsets = np.nan_to_num(bead_spec["Offset"].to_numpy(dtype=float))
     types = bead_spec["Type"].to_numpy().copy()
     refmask = types == BeadType.REFERENCE
     assert refmask.any(), "No reference beads found in bead_specs."
@@ -117,6 +119,7 @@ def bead_force_curve(plateaus, methods=FORCE_METHODS):
     A failed fit at one plateau gives NaN for that point and an entry in
     `failures` (mag_pos, method, message); it never aborts the bead.
     """
+    parallel_fits.fill_caches([bead for _, bead in plateaus])
     magpos = np.array([mp for mp, _ in plateaus], dtype=float)
     extension = np.array([bead.get_extension()["mean"] for _, bead in plateaus], dtype=float)
     forces = {method: np.full((len(plateaus), 2), np.nan) for method in methods}
@@ -130,9 +133,59 @@ def bead_force_curve(plateaus, methods=FORCE_METHODS):
     return magpos, extension, forces, failures
 
 
+def plateau_record(state_manager, bid, pid, method):
+    """Fit record of magnetic bead `bid` (0-based) at plateau `pid`, with why it is in or out.
+
+    Adds to SingleBeadMeasurement.plateau_record: bead and plateau index, magnet
+    position, whether the point enters the force curve, and the exclusion reason.
+    Excluded plateaus are fitted too, so they can be inspected.
+    """
+    bead_spec = state_manager.get_state("bead_specs")
+    if bead_spec["Type"].iloc[bid] != BeadType.MAGNETIC:
+        raise ValueError(f"Bead index {bid} is not a magnetic bead")
+    measurement = prepare_multibeadmeasurement(state_manager)[pid]
+    record = measurement[bid].plateau_record(method)
+    record.update(bead=bid, plateau=pid, mag_pos=measurement.mag_pos,
+                  noise_test=None, noise_alpha=np.nan)
+
+    stability = state_manager.get_state("stability")
+    magnetic = np.flatnonzero((bead_spec["Type"] == BeadType.MAGNETIC).to_numpy())
+    rid = int(np.searchsorted(magnetic, bid))
+    if stability is not None and stability["stable"].shape[0] == magnetic.size:
+        record.update(noise_test=stability["method"], noise_stable=bool(stability["stable"][rid, pid]),
+                      noise_alpha=stability["alpha"][rid, pid])
+
+    if not bead_spec["Include"].iloc[bid]:
+        exclusion = "bead excluded"
+    elif state_manager.get_state("inclusion")[bid, pid]:
+        exclusion = ""
+    elif record["noise_test"] and not record["noise_stable"]:
+        alpha = record["noise_alpha"]
+        detail = f"α = {alpha:g}" if np.isfinite(alpha) else "trace too short or flat to classify"
+        exclusion = f"rejected by the {record['noise_test']} noise test ({detail})"
+    else:
+        exclusion = "plateau excluded by the user"
+    record.update(included=not exclusion and record["status"] == "fitted", exclusion=exclusion)
+    return record
+
+
 def get_all_forces_v_magpos(state_manager):
     measurements = prepare_multibeadmeasurement(state_manager)
     return compute_forces_from_measurements(measurements, state_manager)
+
+
+def magnetic_beads(measurements, only_included=False):
+    """All magnetic-bead measurements (every plateau), optionally only the included ones."""
+    return [bead for m in measurements for bead in m.bead.values()
+            if not bead.refbead and (bead.good or not only_included)]
+
+
+def precompute_fits(measurements, need_ext, cancelled, progress_callback=None):
+    """Background job: fit every magnetic bead at every plateau (excluded ones too)."""
+    report = None
+    if progress_callback:
+        report = lambda done, total: progress_callback(int(100 * done / max(total, 1)), f"{done} of {total}")
+    return parallel_fits.fill_caches(magnetic_beads(measurements), need_ext, report, cancelled)
 
 
 def compute_forces_from_measurements(measurements, state_manager):
@@ -141,6 +194,7 @@ def compute_forces_from_measurements(measurements, state_manager):
     This is the pure-computation part of get_all_forces_v_magpos,
     safe to call from a worker thread (no set_state calls).
     """
+    parallel_fits.fill_caches(magnetic_beads(measurements, only_included=True))
     fullmagpos = np.array([])
     fullforces = {"PSD": [], "AV": [], "HV": []}
     # import time as _time

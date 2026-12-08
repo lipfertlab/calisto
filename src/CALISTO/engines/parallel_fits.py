@@ -1,0 +1,118 @@
+# CALISTO — Copyright (C) 2026 Alptuğ Ulugöl and Stefanie Pritzl
+# Licensed under the GNU General Public License v3.0 — see LICENSE
+"""Run the per-bead, per-plateau fits (extension, PSD, AV, HV) in worker processes.
+
+Each fit is independent and mostly Python (autograd, scipy.stats), so threads
+do not help; processes do. Results go into the beads' own caches, so all
+existing code (get_force, get_forces, plateau_record) finds them there.
+"""
+import atexit
+import multiprocessing
+import os
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+
+import numpy as np
+from threadpoolctl import threadpool_limits
+
+FORCE_METHODS = ("PSD", "AV", "HV")
+_pool = None
+
+
+def limit_blas_threads():
+    """One BLAS thread per process.
+
+    OpenBLAS otherwise starts a thread per core for every LAPACK call, even on
+    2x2 matrices; that made the fits 3-4x slower and oversubscribes the CPU
+    when several processes fit at once.
+    """
+    threadpool_limits(1)
+
+
+def _init_worker():
+    limit_blas_threads()
+    if hasattr(os, "nice"):
+        os.nice(10)  # background work must not slow down the GUI
+
+
+def _pool_executor():
+    global _pool
+    if _pool is None:
+        workers = max(1, (os.cpu_count() or 2) - 1)
+        _pool = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"),
+                                    initializer=_init_worker)
+        atexit.register(_pool.shutdown, wait=False, cancel_futures=True)
+    return _pool
+
+
+def _fit_bead(bead, need_ext, methods):
+    """Worker side: run the requested fits with the bead's own code."""
+    eom = {}
+    for method in methods:
+        try:
+            bead.get_EoM_parameters(method)
+            eom[method] = bead._EoMparams[method]
+        except np.linalg.LinAlgError as error:
+            eom[method] = {"error": str(error)}
+    return (bead.get_extension() if need_ext else None), eom, bead._eom_options
+
+
+def _missing(bead, need_ext):
+    ext = need_ext and (bead._extension is None or bead.outdated["ext"])
+    stale = bead.outdated["eom"] or bead._eom_options != (bead.kT, False)
+    methods = tuple(m for m in FORCE_METHODS if stale or m not in bead._EoMparams)
+    return ext, methods
+
+
+def fill_caches(beads, need_ext=True, progress=None, cancelled=lambda: False):
+    """Fit everything the given beads do not have yet, in parallel.
+
+    beads: SingleBeadMeasurement objects (magnetic beads; one per plateau).
+    progress(done, total) is called as fits finish; cancelled() is polled and
+    stops the work early (fits already running finish and are discarded).
+    A result is stored only if the bead's trace and settings are still the
+    ones it was computed from (they change when offsets or settings change).
+    """
+    jobs = []
+    for bead in beads:
+        ext, methods = _missing(bead, need_ext)
+        if ext or methods:
+            jobs.append((bead, ext, methods))
+    total = len(jobs)
+    if progress:
+        progress(0, total)
+    if not jobs:
+        return 0
+    jobs.sort(key=lambda job: -job[0].trace.shape[1])  # longest first packs the workers best
+    pool = _pool_executor()
+    pending = {}
+    for bead, ext, methods in jobs:
+        future = pool.submit(_fit_bead, bead, ext, methods)
+        pending[future] = (bead, bead.trace, (bead.fs, bead.ax, bead.radius, bead.kT))
+    done = 0
+    try:
+        while pending:
+            finished, _ = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
+            if cancelled():
+                break
+            for future in finished:
+                bead, trace, settings = pending.pop(future)
+                ext, eom, eom_options = future.result()
+                done += 1
+                if (bead.fs, bead.ax, bead.radius, bead.kT) != settings:
+                    continue
+                if ext is not None and bead.trace is trace:
+                    bead._extension = ext
+                    bead.outdated["ext"] = False
+                if eom and (bead.ax != 2 or bead.trace is trace):
+                    if bead._eom_options != eom_options:
+                        bead._EoMparams.clear()
+                        bead._force.clear()
+                        bead._eom_options = eom_options
+                    bead._EoMparams.update(eom)
+                    bead.outdated["eom"] = False
+            if progress and finished:
+                progress(done, total)
+    finally:
+        for future in pending:
+            future.cancel()
+    return done

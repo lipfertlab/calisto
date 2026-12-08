@@ -82,6 +82,9 @@ class ProgressWorker(Worker):
         self.progress.emit(percentage, message)
 
 
+WORKER_STACK_SIZE = 8 * 1024 * 1024  # main-thread default on macOS and Linux
+
+
 class WorkerManager(QObject):
     """
     Manages worker threads and provides convenience methods.
@@ -154,6 +157,8 @@ class WorkerManager(QObject):
             "finished": on_finished, "progress": on_progress,
         }
         thread = QThread(self.parent_widget)  # Set parent to keep thread alive
+        # macOS gives secondary threads 512 KB; OpenBLAS (np.linalg.inv) needs more and dies with SIGBUS
+        thread.setStackSize(WORKER_STACK_SIZE)
         
         # Move worker to thread
         worker.moveToThread(thread)
