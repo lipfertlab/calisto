@@ -135,6 +135,27 @@ def bead_force_curve(plateaus, methods=FORCE_METHODS):
     return magpos, extension, forces, failures
 
 
+def _noise_test(state_manager, bid, pid):
+    """Noise-test result of magnetic bead `bid` at plateau `pid` (state "stability" is indexed by magnetic rank)."""
+    stability = state_manager.get_state("stability")
+    magnetic = np.flatnonzero((state_manager.get_state("bead_specs")["Type"] == BeadType.MAGNETIC).to_numpy())
+    rid = int(np.searchsorted(magnetic, bid))
+    if stability is None or stability["stable"].shape[0] != magnetic.size:
+        return {"noise_test": None, "noise_alpha": np.nan}
+    return {"noise_test": stability["method"], "noise_stable": bool(stability["stable"][rid, pid]),
+            "noise_alpha": stability["alpha"][rid, pid]}
+
+
+def exclusion_category(state_manager, bid, pid):
+    """Why a plateau is out of the force curve: "" (in), "bead", "noise" or "user"."""
+    if not state_manager.get_state("bead_specs")["Include"].iloc[bid]:
+        return "bead"
+    if state_manager.get_state("inclusion")[bid, pid]:
+        return ""
+    noise = _noise_test(state_manager, bid, pid)
+    return "noise" if noise["noise_test"] and not noise["noise_stable"] else "user"
+
+
 def plateau_record(state_manager, bid, pid, method):
     """Fit record of magnetic bead `bid` (0-based) at plateau `pid`, with why it is in or out.
 
@@ -150,23 +171,13 @@ def plateau_record(state_manager, bid, pid, method):
     record.update(bead=bid, plateau=pid, mag_pos=measurement.mag_pos,
                   noise_test=None, noise_alpha=np.nan)
 
-    stability = state_manager.get_state("stability")
-    magnetic = np.flatnonzero((bead_spec["Type"] == BeadType.MAGNETIC).to_numpy())
-    rid = int(np.searchsorted(magnetic, bid))
-    if stability is not None and stability["stable"].shape[0] == magnetic.size:
-        record.update(noise_test=stability["method"], noise_stable=bool(stability["stable"][rid, pid]),
-                      noise_alpha=stability["alpha"][rid, pid])
-
-    if not bead_spec["Include"].iloc[bid]:
-        exclusion = "bead excluded"
-    elif state_manager.get_state("inclusion")[bid, pid]:
-        exclusion = ""
-    elif record["noise_test"] and not record["noise_stable"]:
+    record.update(_noise_test(state_manager, bid, pid))
+    category = exclusion_category(state_manager, bid, pid)
+    exclusion = {"": "", "bead": "bead excluded", "user": "plateau excluded by the user"}.get(category)
+    if category == "noise":
         alpha = record["noise_alpha"]
         detail = f"α = {alpha:g}" if np.isfinite(alpha) else "trace too short or flat to classify"
         exclusion = f"rejected by the {record['noise_test']} noise test ({detail})"
-    else:
-        exclusion = "plateau excluded by the user"
     record.update(included=not exclusion and record["status"] == "fitted", exclusion=exclusion)
 
     check = bead_gamma_check(prepare_multibeadmeasurement(state_manager), bid, state_manager)
@@ -345,7 +356,10 @@ def export_all_bead_data(path, state_manager):
                 "#Bead_ID": bead_id,
                 "Magnet_Position": m.mag_pos,
                 "Included": bool(include[bead_id, pid] and bead.good),
+                "Exclusion": exclusion_category(state_manager, bead_id, pid),
                 "N_Samples": bead.trace.shape[1],
+                "Duration_s": bead.trace.shape[1] / bead.fs,
+                "Sampling_Rate_Hz": bead.fs,
                 "Extension": extension["mean"],
                 "Extension_Error": extension["stderr"],
             }
@@ -374,6 +388,44 @@ def export_all_bead_data(path, state_manager):
     csvpath = path.with_suffix(".csv")
     df = pd.DataFrame(all_bead_data)
     df.to_csv(csvpath, index=False, header=True)
+    by_plateau, by_bead = rejection_summary(df)
+    by_plateau.to_csv(path.parent / (path.stem + "_rejections_by_plateau.csv"), index=False)
+    by_bead.to_csv(path.parent / (path.stem + "_rejections_by_bead.csv"), index=False)
+
+
+def rejection_summary(df):
+    """Rejection counts from the per-plateau export table, per plateau and per bead.
+
+    Exclusion reasons (user, noise test, bead excluded) are exclusive. Failed fits
+    and γ-check results are counted on the plateaus that are otherwise included,
+    so they show what the fits and the γ check add to the exclusions.
+    """
+    df = df.assign(**{
+        "excluded_bead": df["Exclusion"] == "bead",
+        "excluded_noise": df["Exclusion"] == "noise",
+        "excluded_user": df["Exclusion"] == "user",
+        "in_analysis": df["Exclusion"] == "",
+    })
+    for method in parallel_fits.FORCE_METHODS:
+        df[f"fit_failed_{method}"] = df["in_analysis"] & df[f"Force_{method}"].isna()
+        df[f"gamma_outside_{method}"] = df["in_analysis"] & (df[f"Gamma_Inside_{method}"] == False)  # noqa: E712
+    df["gamma_bead_failed"] = df["in_analysis"] & ~df["Gamma_Check"].astype(bool)
+    counts = ["excluded_bead", "excluded_noise", "excluded_user", "in_analysis",
+              *[f"fit_failed_{m}" for m in parallel_fits.FORCE_METHODS],
+              *[f"gamma_outside_{m}" for m in parallel_fits.FORCE_METHODS], "gamma_bead_failed"]
+
+    def summarize(keys, first):
+        g = df.groupby(keys, sort=True)
+        out = g[counts].sum().astype(int)
+        out.insert(0, "n_plateaus", g.size())
+        for col in ("excluded_bead", "excluded_noise", "excluded_user"):
+            out[f"fraction_{col}"] = out[col] / out["n_plateaus"]
+        out = out.join(g[first].first()) if first else out
+        return out.reset_index()
+
+    by_plateau = summarize(["Magnet_Position"], ["Duration_s", "N_Samples", "Sampling_Rate_Hz"])
+    by_bead = summarize(["#Bead_ID"], [])
+    return by_plateau, by_bead
 
 
 class _ArrayOnlyUnpickler(pkl.Unpickler):
