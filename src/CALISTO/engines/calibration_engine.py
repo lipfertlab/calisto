@@ -325,6 +325,9 @@ def export_calibration(method, path, state_manager):
     beads, checks = export_all_bead_data(path, state_manager)  # Export bead data to CSV
     master = {m: master_curve(fitmodel, p) for m, p in state_manager.get_state("master_curve_params").items()}
     scale_factors(beads, master, checks).to_csv(path.parent / (path.stem + "_scale_factors.csv"), index=False)
+    params, curves, per_bead = master_curve_uncertainty(beads, fitmodel, state_manager.get_state("master_curve_force_ub"))
+    for suffix, table in (("parameters", params), ("curve", curves), ("beads", per_bead)):
+        table.to_csv(path.parent / f"{path.stem}_master_curve_uncertainty_{suffix}.csv", index=False)
     if state_manager.get_state("offset_traces", None) is not None:
         from .offset_engine import batch_offsets
         batch_offsets(state_manager).to_csv(path.parent / (path.stem + "_offsets.csv"), index=False)
@@ -535,3 +538,78 @@ def clear_external_force_calibration_data(state_manager):
     """
     state_manager.delete_state("ext_mag_pos")
     state_manager.delete_state("ext_forces")
+
+
+def _fit_master(model, x, y):
+    """(parameter dict, curve) of the master-curve fit, as in the master-curve window."""
+    from . import fit_engine as fit
+    if model == "Double Exponential":
+        r = fit.fit_double_exp_multiplicative(x, y)
+        params = {"Fmax": r["Fmax"], "l1": r["tau_fast"], "l2": r["tau_slow"], "c": r["c"]}
+        return params, master_curve(model, [params["Fmax"], params["l1"], params["l2"], params["c"]])
+    if model == "Single Exponential":
+        r = fit.fit_single_exp_multiplicative(x, y)
+        params = {"Fmax": r["A"], "l1": r["tau"]}
+        return params, master_curve(model, [params["Fmax"], params["l1"]])
+    raise ValueError(f"Unknown fit model: {model}")
+
+
+def master_curve_uncertainty(df, model, force_ub=None, n_grid=50):
+    """Leave-one-bead-out analysis of the master curve, per force method.
+
+    Points: included plateaus of included beads with F > 0 (and F < force_ub, the fit
+    range of the master-curve window). For each bead, the curve is refitted without it.
+    Jackknife standard error over the n refits (Efron & Tibshirani 1993, Ch. 11):
+    sqrt((n-1)/n * sum (theta_i - mean)^2),
+    for the parameters and pointwise for F(x). Prediction error of a left-out bead:
+    log(F_measured / F_curve without that bead): cross-validatory assessment with one bead
+    as the omitted item (Stone 1974, J. R. Stat. Soc. B 36, Sec. 2 III). "Unfiltered" adds the plateaus rejected
+    by the noise test only and reports the relative change of the curve.
+
+    Returns (parameters table, curve table on a magnet-position grid, per-bead table).
+    """
+    params_rows, bead_rows = [], []
+    used = df[df["Exclusion"] == ""]
+    unfiltered = df[df["Exclusion"].isin(["", "noise"])]
+    lo, hi = used["Magnet_Position"].min(), used["Magnet_Position"].max()
+    grid = np.linspace(lo, hi, n_grid)
+    curves = pd.DataFrame({"Magnet_Position": grid})
+    for method in ("PSD", "AV", "HV"):
+        def points(frame):
+            f = frame[f"Force_{method}"]
+            keep = f.notna() & (f > 0) & (f < force_ub if force_ub is not None else True)
+            return frame[keep]
+        pts = points(used)
+        beads = sorted(pts["#Bead_ID"].unique())
+        if len(beads) < 3:
+            continue
+        full, full_curve = _fit_master(model, pts["Magnet_Position"].to_numpy(), pts[f"Force_{method}"].to_numpy())
+        loo, loo_curves = [], []
+        for b in beads:
+            train, test = pts[pts["#Bead_ID"] != b], pts[pts["#Bead_ID"] == b]
+            p, curve = _fit_master(model, train["Magnet_Position"].to_numpy(), train[f"Force_{method}"].to_numpy())
+            loo.append(p)
+            loo_curves.append(curve(grid))
+            r = np.log(test[f"Force_{method}"].to_numpy() / curve(test["Magnet_Position"].to_numpy()))
+            bead_rows.append({"Method": method, "#Bead_ID": b, "N": len(r),
+                              "Mean_Log_Ratio": r.mean(), "RMS_Log_Ratio": np.sqrt(np.mean(r ** 2))})
+        n = len(beads)
+        jack = lambda v: np.sqrt((n - 1) / n * np.sum((v - v.mean(axis=0)) ** 2, axis=0))
+        row = {"Method": method, "N_Beads": n, "N_Points": len(pts)}
+        for k in full:
+            row[k] = full[k]
+            row[f"{k}_Jackknife_SE"] = jack(np.array([p[k] for p in loo]))
+        mine = [r for r in bead_rows if r["Method"] == method]
+        row["CV_RMS_Log_Ratio"] = np.sqrt(sum(x["RMS_Log_Ratio"] ** 2 * x["N"] for x in mine) / sum(x["N"] for x in mine))
+        unf = points(unfiltered)
+        row["N_Points_Unfiltered"] = len(unf)
+        curves[f"F_{method}"] = full_curve(grid)
+        curves[f"F_{method}_Jackknife_SE"] = jack(np.array(loo_curves))
+        if len(unf) > len(pts):
+            _, unf_curve = _fit_master(model, unf["Magnet_Position"].to_numpy(), unf[f"Force_{method}"].to_numpy())
+            curves[f"F_{method}_Unfiltered_Rel_Diff"] = unf_curve(grid) / full_curve(grid) - 1
+        else:
+            curves[f"F_{method}_Unfiltered_Rel_Diff"] = 0.0
+        params_rows.append(row)
+    return pd.DataFrame(params_rows), curves, pd.DataFrame(bead_rows)
+

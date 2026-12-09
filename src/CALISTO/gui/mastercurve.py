@@ -489,6 +489,7 @@ class MasterCurvePlotterWindow(QWidget):
             )
             return
         self.force_ub = ub
+        self.state_manager.set_state("master_curve_force_ub", ub)
         self.dexpfitres = None
         self.expfitres = None
         self.plot_curves()
