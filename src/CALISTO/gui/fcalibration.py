@@ -30,6 +30,7 @@ from .worker import WorkerManager
 from pathlib import Path
 import sys
 
+from ..engines.rotation_engine import classify_rotation_beads
 from ..engines.engine import FileType, BeadType
 from ..engines import fcalibration_engine as engine
 from ..engines.calibration_engine import prepare_multibeadmeasurement, precompute_fits
@@ -595,6 +596,11 @@ class FCWindow(QWidget):
                 self, "Error", f"Error verifying data consistency: {e}"
             )
             return
+        if self.state_manager.get_state("rotation_classification") is None:
+            try:  # classify once per loaded test; later changes by the user are kept
+                classify_rotation_beads(self.state_manager)
+            except ValueError as e:
+                self.force_calibration_status_label.setText(f"Automatic rotation classification skipped: {e}")
         self.rotation_plotter = RotationPlotterWindow(self, self.state_manager)
         self.rotation_plotter.show()
 

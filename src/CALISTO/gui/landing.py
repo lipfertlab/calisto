@@ -35,7 +35,6 @@ class MainWindow(QMainWindow):
     def __init__(self, state_manager, app_name="CALISTO"):
         super().__init__()
         self.state_manager = state_manager
-        self.state_manager.stateChanged.connect(self.on_state_changed)
         self.path_maxlength = 27
 
         # Initialize worker manager for async operations
@@ -211,6 +210,8 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.widget)
 
         self.FCbtn.clicked.connect(self.activate_FC)
+        self.state_manager.stateChanged.connect(self.on_state_changed)
+        self.on_state_changed(self.state_manager._state)
         for widget in self.configdependentwidgets:
             widget.setEnabled(False)
 

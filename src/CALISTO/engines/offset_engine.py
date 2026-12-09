@@ -1,6 +1,7 @@
 # CALISTO — Copyright (C) 2026 Alptuğ Ulugöl and Stefanie Pritzl
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 import numpy as np
+import pandas as pd
 from scipy import stats
 from scipy.optimize import curve_fit, minimize
 from scipy.signal import savgol_filter
@@ -279,3 +280,77 @@ def get_gumbel_offset(trace):
     mle_model = minimize(neg_LL_func, np.array([loc0, scale0]), method="L-BFGS-B")
 
     return mle_model.x[0]
+
+
+METHOD_TOLERANCE_NM = 200.0  # Minimum and GMM disagree by more than this
+MEDIAN_TOLERANCE_NM = 500.0  # beads share one surface, so offsets lie close together
+
+
+def minimum_offset_error(trace):
+    """Statistical uncertainty of the Minimum offset: square root of the Allan
+    variance at the smoothing time tau* of the plateau that gives the minimum.
+    For tau beyond the correlation time, neighbouring tau-averages are uncorrelated
+    and the Allan variance equals the variance of one tau-average (Lansdorp & Saleh,
+    Rev. Sci. Instrum. 83, 025115 (2012), Eqs. 12-13 and Sec. III.B)."""
+    i, j = split_three_plateaus(trace)
+    segments = (trace[:i], trace[i:j], trace[j:])
+    low = segments[int(np.argmin([smoothmin(s) for s in segments]))]
+    if np.ptp(low) == 0:
+        return 0.0
+    tau = av_floor_tau(low)
+    av = AV(low, 1)
+    return float(np.sqrt(av.data["y"][np.argmin(np.abs(np.asarray(av.data["x"]) - tau))]))
+
+
+def _both_offsets(trace):
+    """(Minimum, GMM, statistical error of Minimum) of one trace; NaN for a method that fails."""
+    trace = np.asarray(trace, dtype=float)
+    try:
+        minimum = get_minimum_offset(trace)
+        u_stat = minimum_offset_error(trace)
+    except ValueError:
+        minimum = u_stat = np.nan
+    finite = trace[np.isfinite(trace)]
+    gmm = float(get_gmm_offset(finite)) if finite.size else np.nan
+    return minimum, gmm, u_stat
+
+
+def batch_offsets(state_manager):
+    """Minimum and GMM offsets of every magnetic bead, their uncertainty, and flags
+    for suspicious offsets.
+
+    Offset_Error = sqrt(u_stat**2 + u_method**2) (GUM, JCGM 100:2008, Eq. 10), with
+    u_stat from minimum_offset_error and u_method = |Minimum - GMM| / (2 sqrt 3), a
+    rectangular distribution between the two methods (GUM 4.3.7). It is NaN when the
+    methods disagree: the offset must then be checked by hand. It describes the
+    Minimum offset; it does not apply to an offset entered by hand.
+
+    Flags: the two methods differ by more than METHOD_TOLERANCE_NM; the offset in use
+    (else Minimum, else GMM) is more than MEDIAN_TOLERANCE_NM from the median of the
+    included magnetic beads; the trace has tracking gaps (NaN).
+    """
+    from .parallel_fits import _pool_executor
+    traces = state_manager.get_state("offset_traces")
+    specs = state_manager.get_state("bead_specs")
+    ids = np.flatnonzero((specs["Type"] == BeadType.MAGNETIC).to_numpy())
+    results = list(_pool_executor().map(_both_offsets, [traces[:, b] for b in ids]))
+    table = pd.DataFrame({
+        "#Bead_ID": ids,
+        "Include": specs["Include"].to_numpy()[ids].astype(bool),
+        "Offset_Minimum": [r[0] for r in results],
+        "Offset_GMM": [r[1] for r in results],
+        "Offset_Used": specs["Offset"].to_numpy(dtype=float)[ids],
+        "Tracking_Gaps": [not np.isfinite(traces[:, b]).all() for b in ids],
+    })
+    table["Method_Difference"] = table["Offset_Minimum"] - table["Offset_GMM"]
+    reference = table["Offset_Used"].fillna(table["Offset_Minimum"]).fillna(table["Offset_GMM"])
+    median = reference[table["Include"]].median()
+    table["Distance_From_Median"] = reference - median
+    table["Methods_Disagree"] = table["Method_Difference"].abs() > METHOD_TOLERANCE_NM
+    table["Far_From_Median"] = table["Distance_From_Median"].abs() > MEDIAN_TOLERANCE_NM
+    table["Suspicious"] = table[["Methods_Disagree", "Far_From_Median", "Tracking_Gaps"]].any(axis=1)
+    table["Offset_Error_Stat"] = [r[2] for r in results]
+    table["Offset_Error_Method"] = table["Method_Difference"].abs() / (2 * np.sqrt(3))
+    table["Offset_Error"] = np.where(table["Methods_Disagree"], np.nan,
+                                     np.hypot(table["Offset_Error_Stat"], table["Offset_Error_Method"]))
+    return table

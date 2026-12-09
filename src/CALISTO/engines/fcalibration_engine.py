@@ -254,6 +254,7 @@ def load_rot_hdfdatafile(path, state_manager):
 
     state_manager.set_state("rot_time", time)
     state_manager.set_state("rot_bead_pos", bead_data)
+    state_manager.delete_state("rotation_classification")
     state_manager.set_state("rot_#beads", nbeads)
     state_manager.set_state("rot_mag_time", mag_time)
     state_manager.set_state("rot_mag_pos", mag_pos)
@@ -289,6 +290,7 @@ def load_rot_datafile(path, state_manager):
 
     state_manager.set_state("rot_time", time)
     state_manager.set_state("rot_bead_pos", data)
+    state_manager.delete_state("rotation_classification")
     state_manager.set_state("rot_#beads", data.shape[1])
 
 

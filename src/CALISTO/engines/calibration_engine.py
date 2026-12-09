@@ -322,7 +322,12 @@ def export_calibration(method, path, state_manager):
         comments="",
     )
 
-    export_all_bead_data(path, state_manager)  # Export bead data to CSV
+    beads, checks = export_all_bead_data(path, state_manager)  # Export bead data to CSV
+    master = {m: master_curve(fitmodel, p) for m, p in state_manager.get_state("master_curve_params").items()}
+    scale_factors(beads, master, checks).to_csv(path.parent / (path.stem + "_scale_factors.csv"), index=False)
+    if state_manager.get_state("offset_traces", None) is not None:
+        from .offset_engine import batch_offsets
+        batch_offsets(state_manager).to_csv(path.parent / (path.stem + "_offsets.csv"), index=False)
     beadspecs = state_manager.get_state("bead_specs")
     beadtable_path = path.parent / (path.stem + "_bead_property_table.csv")
     beadspecs.to_csv(beadtable_path, index=False)
@@ -391,6 +396,45 @@ def export_all_bead_data(path, state_manager):
     by_plateau, by_bead = rejection_summary(df)
     by_plateau.to_csv(path.parent / (path.stem + "_rejections_by_plateau.csv"), index=False)
     by_bead.to_csv(path.parent / (path.stem + "_rejections_by_bead.csv"), index=False)
+    return df, checks
+
+
+def master_curve(model, params):
+    """Master curve F(magnet position) of one method from its stored fit parameters."""
+    if model == "Double Exponential":
+        return lambda x: two_term_exp(x, *params[:4])
+    if model == "Single Exponential":
+        return lambda x: single_exp(x, *params[:2])
+    raise ValueError(f"Unknown fit model: {model}")
+
+
+def scale_factors(df, master, checks):
+    """Per-bead scale factor s of the master curve, F_bead = s · F_master, for each method.
+
+    Weighted least squares with one parameter (PDG Review of Particle Physics,
+    Statistics, Eqs. 40.22-40.23): s = Σ F_b F_M / σ² / Σ F_M² / σ², u(s) = (Σ F_M² / σ²)^(-1/2),
+    σ the force fit error. Only included beads and their included, fitted plateaus.
+    χ²/(N-1) is reported. γ*³ relative to the median of the included beads is proportional to 
+    the bead volume (γ* = 6πηR, η the same for all beads of a session).
+    """
+    rows = []
+    for bid, rows_b in df[df["Exclusion"] == ""].groupby("#Bead_ID"):
+        row = {"#Bead_ID": bid}
+        for method, curve in master.items():
+            used = rows_b[rows_b[f"Force_{method}"].notna()]
+            y, sigma = used[f"Force_{method}"].to_numpy(), used[f"Force_Error_{method}"].to_numpy()
+            h, w = curve(used["Magnet_Position"].to_numpy()), 1 / sigma**2
+            s = (w * y * h).sum() / (w * h * h).sum() if len(y) else np.nan
+            chi2 = (w * (y - s * h) ** 2).sum() / (len(y) - 1) if len(y) > 1 else np.nan
+            row.update({f"Scale_{method}": s, f"Scale_Error_{method}": (w * h * h).sum() ** -0.5 if len(y) else np.nan,
+                        f"Reduced_Chi2_{method}": chi2, f"N_{method}": len(y),
+                        f"Gamma_Star_{method}": checks[bid]["methods"][method]["gamma_star"]})
+        rows.append(row)
+    out = pd.DataFrame(rows)
+    for method in master:
+        if len(out):
+            out[f"Rel_Volume_{method}"] = (out[f"Gamma_Star_{method}"] / out[f"Gamma_Star_{method}"].median()) ** 3
+    return out
 
 
 def rejection_summary(df):
