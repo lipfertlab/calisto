@@ -78,7 +78,7 @@ mt-calibrate     # alias for the same command
 
 1. **Select MT Setup** — Choose a predefined setup from the config (unit conversions are applied automatically).
 2. **Load Data** — Import bead trace data and motor position data (plain-text or HDF5).
-3. **Set Parameters** — Enter bead radius, and temperature.
+3. **Set Parameters** — Enter bead radius, bead radius CV (default 5 %), and temperature.
 4. **Inspect Traces** — Open the trace plotter to review X/Y/Z traces, toggle beads.
 5. **Select Reference Beads** — Use automated or manual selection to pick suitable reference beads.
 6. **Detect Plateaus** — View the magnet position plot, adjust tolerance and minimum plateau length.

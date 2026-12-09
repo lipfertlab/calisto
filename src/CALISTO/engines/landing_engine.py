@@ -147,6 +147,7 @@ def prepare_dataframe(state_manager):
         "mag_time",
         "bead_specs",
         "bead_radius",
+        "bead_radius_cv",
         "temperature",
         "fsample",
         "axis",

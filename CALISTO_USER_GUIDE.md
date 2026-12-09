@@ -32,7 +32,7 @@ Moreover, you should know the acquisition frequency in Hz, bead radius in nm, ex
 1. In **Choose MT Setup**, select the setup that matches the instrument used to collect the data. The example screen shows **Default**. The file path to add and edit MT Setups is displayed in the terminal window when CALISTO starts.
 2. In **Choose File Format**, select **Plain Text (`.txt`)** or **HDF5 (`.h5`)**.
 3. For text input, choose both **Trace Data** and **Motor Data**. For HDF5 input, choose **Data**.
-4. Check/edit **Acq. frequency** (Hz), then, enter **Bead radius** (nm), and **Temperature** (K). Select the **Variance axis** that corresponds to the trace direction to analyze.
+4. Check/edit **Acq. frequency** (Hz), then, enter **Bead radius** (nm), **Bead radius CV** (%, the manufacturer's size spread; default 5), and **Temperature** (K). Select the **Variance axis** that corresponds to the trace direction to analyze.
 5. Check the tick marks beside the entries, then click **Start Force Calibration Session**.
 
 If the start button is unavailable, check that the required file selection and all four experimental settings are complete.

@@ -4,6 +4,8 @@ import numpy as np
 from .engine import BeadType, MultiBeadMeasurement
 from . import parallel_fits
 from .fit_engine import wlcfunc  # re-exported: gui/calibration.py uses engine.wlcfunc
+from .mtstats import mean_with_error
+from . import gamma_check
 import yaml
 import pickle as pkl
 from pathlib import Path
@@ -166,7 +168,36 @@ def plateau_record(state_manager, bid, pid, method):
     else:
         exclusion = "plateau excluded by the user"
     record.update(included=not exclusion and record["status"] == "fitted", exclusion=exclusion)
+
+    check = bead_gamma_check(prepare_multibeadmeasurement(state_manager), bid, state_manager)
+    this = check["methods"][method]
+    record.update(gamma_star=this["gamma_star"], gamma_ratio=this["ratio"][pid], gamma_band=this["band"][pid],
+                  gamma_counted=bool(this["counted"][pid]), gamma_inside=bool(this["inside"][pid]),
+                  gamma_share=this["share"], gamma_method_passed=this["passed"],
+                  gamma_bead_passed=check["passed"])
     return record
+
+
+def bead_gamma_check(measurements, bid, state_manager):
+    """γ self-consistency of bead `bid` over its included plateaus (see gamma_check).
+
+    Plateaus excluded by the user or the noise test do not count; excluding the
+    whole bead does not change its check, so excluded beads can still be judged.
+    """
+    beads = [m[bid] for m in measurements]
+    parallel_fits.fill_caches(beads)
+    xi = [bead.get_extension()["mean"] for bead in beads]
+    gammas = {}
+    for method in parallel_fits.FORCE_METHODS:
+        gammas[method] = []
+        for bead in beads:
+            try:
+                gammas[method].append(bead.get_EoM_parameters(method)[1][0])
+            except np.linalg.LinAlgError:
+                gammas[method].append(np.nan)  # failed fit: counts as outside
+    cv = state_manager.get_state("bead_radius_cv", gamma_check.DEFAULT_CV)
+    use = state_manager.get_state("inclusion")[bid]
+    return gamma_check.bead_check(xi, gammas, beads[0].radius, cv, use)
 
 
 def get_all_forces_v_magpos(state_manager):
@@ -297,37 +328,48 @@ def export_all_bead_data(path, state_manager):
     """
     measurements = prepare_multibeadmeasurement(state_manager)
     include = state_manager.get_state("inclusion")
-    nbeads = state_manager.get_state("#beads")
     type = state_manager.get_state("bead_specs")["Type"].to_numpy()
+    nbeads = len(type)
     all_bead_data = []
 
+    parallel_fits.fill_caches(magnetic_beads(measurements))  # excluded plateaus are exported too
+    checks = {bid: bead_gamma_check(measurements, bid, state_manager)
+              for bid in range(nbeads) if type[bid] != BeadType.REFERENCE}
     for pid, m in enumerate(measurements):
         for bead_id in range(nbeads):
-            if not include[bead_id, pid]:
-                continue
-            if not m[bead_id].good:
-                continue
             if type[bead_id] == BeadType.REFERENCE:
                 continue
-            forceav = m[bead_id].get_force("AV")
-            forcepsd = m[bead_id].get_force("PSD")
-            forcehv = m[bead_id].get_force("HV")
-
-            extension = m[bead_id].get_extension()
-
+            bead = m[bead_id]
+            extension = bead.get_extension()
             bead_data = {
                 "#Bead_ID": bead_id,
                 "Magnet_Position": m.mag_pos,
+                "Included": bool(include[bead_id, pid] and bead.good),
+                "N_Samples": bead.trace.shape[1],
                 "Extension": extension["mean"],
                 "Extension_Error": extension["stderr"],
-                "Force_PSD": forcepsd[0],
-                "Force_Error_PSD": forcepsd[1],
-                "Force_AV": forceav[0],
-                "Force_Error_AV": forceav[1],
-                "Force_HV": forcehv[0],
-                "Force_Error_HV": forcehv[1],
             }
-
+            # sample mean of the same offset-corrected z trace, for comparison with ξ
+            bead_data["Extension_Mean"], bead_data["Extension_Mean_Error"] = mean_with_error(bead.trace[2])
+            for method in ("PSD", "AV", "HV"):
+                try:
+                    (k, k_err), (g, g_err), _ = bead.get_EoM_parameters(method)
+                    force, force_err = bead.get_force(method)
+                except np.linalg.LinAlgError:  # failed fit: NaN, the other methods are still exported
+                    k = k_err = g = g_err = force = force_err = np.nan
+                bead_data.update({
+                    f"Force_{method}": force, f"Force_Error_{method}": force_err,
+                    f"Kappa_{method}": k, f"Kappa_Error_{method}": k_err,
+                    f"Gamma_{method}": g, f"Gamma_Error_{method}": g_err,
+                })
+            for method, check in checks[bead_id]["methods"].items():
+                bead_data.update({
+                    f"Gamma_Ratio_{method}": check["ratio"][pid],
+                    f"Gamma_Band_{method}": check["band"][pid],
+                    f"Gamma_Inside_{method}": bool(check["inside"][pid]) if check["counted"][pid] else None,
+                    f"Gamma_Check_{method}": check["passed"],
+                })
+            bead_data["Gamma_Check"] = checks[bead_id]["passed"]
             all_bead_data.append(bead_data)
     csvpath = path.with_suffix(".csv")
     df = pd.DataFrame(all_bead_data)

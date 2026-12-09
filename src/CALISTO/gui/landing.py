@@ -21,6 +21,7 @@ from pathlib import Path
 import sys
 
 from ..engines import landing_engine as engine
+from ..engines.gamma_check import DEFAULT_CV
 from .worker import WorkerManager
 from .fcalibration import FCWindow
 
@@ -142,33 +143,50 @@ class MainWindow(QMainWindow):
         self.beadradius_lineedit.textChanged.connect(self.getBeadRadius)
         ###
 
+        ### bead radius spread (used only by the γ self-consistency check)
+        self.beadradiuscv_label = QLabel("Bead radius CV (%):")
+        parameterbox_layout.addWidget(self.beadradiuscv_label, 2, 0)
+
+        self.beadradiuscv_lineedit = QLineEdit()
+        self.beadradiuscv_lineedit.setPlaceholderText("unit: % & use decimal dot (.)")
+        self.beadradiuscv_lineedit.setToolTip("Coefficient of variation of the bead radius, as stated by the manufacturer")
+        parameterbox_layout.addWidget(self.beadradiuscv_lineedit, 2, 1)
+        self.configdependentwidgets.append(self.beadradiuscv_lineedit)
+
+        self.beadradiuscv_postlabel = QLabel("  ")
+        parameterbox_layout.addWidget(self.beadradiuscv_postlabel, 2, 2)
+
+        self.beadradiuscv_lineedit.textChanged.connect(self.getBeadRadiusCV)
+        self.beadradiuscv_lineedit.setText(f"{100 * DEFAULT_CV:g}")
+        ###
+
         ### temperature:
         self.temperature_label = QLabel("Temperature:")
-        parameterbox_layout.addWidget(self.temperature_label, 2, 0)
+        parameterbox_layout.addWidget(self.temperature_label, 3, 0)
 
         self.temperature_lineedit = QLineEdit()
         self.temperature_lineedit.setPlaceholderText("unit: K & use decimal dot (.)")
-        parameterbox_layout.addWidget(self.temperature_lineedit, 2, 1)
+        parameterbox_layout.addWidget(self.temperature_lineedit, 3, 1)
         self.configdependentwidgets.append(self.temperature_lineedit)
 
         self.temperature_postlabel = QLabel("  ")
-        parameterbox_layout.addWidget(self.temperature_postlabel, 2, 2)
+        parameterbox_layout.addWidget(self.temperature_postlabel, 3, 2)
 
         self.temperature_lineedit.textChanged.connect(self.getTemperature)
         ###
 
         ### axis
         self.axisinputlabel = QLabel("Variance axis:")
-        parameterbox_layout.addWidget(self.axisinputlabel, 3, 0)
+        parameterbox_layout.addWidget(self.axisinputlabel, 4, 0)
 
         self.axis_combobox = QComboBox()
         self.axis_combobox.addItems(["x", "y"])
         self.axis_combobox.setCurrentIndex(-1)
-        parameterbox_layout.addWidget(self.axis_combobox, 3, 1)
+        parameterbox_layout.addWidget(self.axis_combobox, 4, 1)
         self.configdependentwidgets.append(self.axis_combobox)
 
         self.axis_postlabel = QLabel("  ")
-        parameterbox_layout.addWidget(self.axis_postlabel, 3, 2)
+        parameterbox_layout.addWidget(self.axis_postlabel, 4, 2)
 
         self.axis_combobox.currentIndexChanged.connect(self.getaxis)
 
@@ -309,6 +327,19 @@ class MainWindow(QMainWindow):
 
         return
 
+    def getBeadRadiusCV(self):
+        try:
+            cv = float(self.beadradiuscv_lineedit.text()) / 100
+            if not 0 < cv < 1:
+                raise ValueError
+            self.state_manager.set_state("bead_radius_cv", cv)
+            self.beadradiuscv_postlabel.setText(checkmark)
+        except ValueError:
+            self.beadradiuscv_postlabel.setText(crossmark)
+            self.state_manager.delete_state("bead_radius_cv")
+
+        return
+
     def getTemperature(self):
         try:
             temperature = float(self.temperature_lineedit.text())
@@ -349,6 +380,7 @@ class MainWindow(QMainWindow):
     def on_state_changed(self, state):
         required_keys = [
             "bead_radius",
+            "bead_radius_cv",
             "fsample",
             "axis",
             "bead_pos",
