@@ -33,7 +33,7 @@ crossmark = "\u2717"
 
 class MainWindow(QMainWindow):
 
-    def __init__(self, state_manager, app_name="CALISTO"):
+    def __init__(self, state_manager, app_name="CALISTO", embedded=False, on_ready=None):
         super().__init__()
         self.state_manager = state_manager
         self.path_maxlength = 27
@@ -209,8 +209,10 @@ class MainWindow(QMainWindow):
         self.datatype_changed(0)
 
         self.setCentralWidget(self.widget)
-        add_session_actions(self, self.menuBar().addMenu("&File"), self.state_manager,
-                            self.worker_manager, on_opened=self._session_opened)
+        self.on_ready = on_ready  # set when embedded in the main window
+        if not embedded:
+            add_session_actions(self, self.menuBar().addMenu("&File"), self.state_manager,
+                                self.worker_manager, on_opened=self.session_opened)
 
         self.FCbtn.clicked.connect(self.activate_FC)
         self.state_manager.stateChanged.connect(self.on_state_changed)
@@ -417,13 +419,17 @@ class MainWindow(QMainWindow):
         engine.prepare_dataframe(self.state_manager)
         return True
 
-    def _session_opened(self):
+    def session_opened(self):
         self.statusBar().showMessage("Session opened; forces are recomputed in the background.", 5000)
         self._open_fc_window(None)
 
     def _open_fc_window(self, _):
         """Open FC window (runs in GUI thread)."""
         QGuiApplication.restoreOverrideCursor()
+        if self.on_ready is not None:
+            self.FCWindow = FCWindow(self.state_manager)
+            self.on_ready(self.FCWindow)
+            return
         self.FCWindow = FCWindow(self.state_manager, self)
         self.FCWindow.show()
         self.hide()

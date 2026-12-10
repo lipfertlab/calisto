@@ -1,0 +1,374 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>DataInspector</class>
+ <widget class="QWidget" name="DataInspector">
+  <property name="accessibleName">
+   <string>Data settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="inspectorLayout">
+   <item>
+    <widget class="QGroupBox" name="setupGroup">
+     <property name="title">
+      <string>Setup</string>
+     </property>
+     <property name="flat">
+      <bool>true</bool>
+     </property>
+     <layout class="QVBoxLayout" name="setupLayout">
+      <item>
+       <widget class="QComboBox" name="setupCombo">
+        <property name="toolTip">
+         <string>Magnetic tweezers setup: pixel size, column layout and default variance axis come from config.yaml</string>
+        </property>
+        <property name="accessibleName">
+         <string>Setup</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="filesGroup">
+     <property name="title">
+      <string>Data Files</string>
+     </property>
+     <property name="flat">
+      <bool>true</bool>
+     </property>
+     <layout class="QVBoxLayout" name="filesLayout">
+      <item>
+       <layout class="QHBoxLayout" name="formatRow">
+        <item>
+         <widget class="QRadioButton" name="txtRadio">
+          <property name="text">
+           <string>Text (.txt)</string>
+          </property>
+          <property name="checked">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QRadioButton" name="hdfRadio">
+          <property name="text">
+           <string>HDF5 (.h5)</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="formatSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+         </spacer>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QWidget" name="traceRow" native="true">
+        <layout class="QGridLayout" name="traceGrid">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="traceLabel">
+           <property name="text">
+            <string>Bead traces</string>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="tracePath">
+           <property name="text">
+            <string>No file chosen</string>
+           </property>
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1" rowspan="2">
+          <widget class="QPushButton" name="traceButton">
+           <property name="text">
+            <string>Choose…</string>
+           </property>
+           <property name="accessibleName">
+            <string>Choose bead traces file</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="motorRow" native="true">
+        <layout class="QGridLayout" name="motorGrid">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="motorLabel">
+           <property name="text">
+            <string>Magnet positions</string>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="motorPath">
+           <property name="text">
+            <string>No file chosen</string>
+           </property>
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1" rowspan="2">
+          <widget class="QPushButton" name="motorButton">
+           <property name="text">
+            <string>Choose…</string>
+           </property>
+           <property name="accessibleName">
+            <string>Choose magnet positions file</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QWidget" name="hdfRow" native="true">
+        <layout class="QGridLayout" name="hdfGrid">
+         <property name="leftMargin"><number>0</number></property>
+         <property name="topMargin"><number>0</number></property>
+         <property name="rightMargin"><number>0</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="hdfLabel">
+           <property name="text">
+            <string>Data file</string>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="hdfPath">
+           <property name="text">
+            <string>No file chosen</string>
+           </property>
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1" rowspan="2">
+          <widget class="QPushButton" name="hdfButton">
+           <property name="text">
+            <string>Choose…</string>
+           </property>
+           <property name="accessibleName">
+            <string>Choose HDF5 data file</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="measurementGroup">
+     <property name="title">
+      <string>Measurement</string>
+     </property>
+     <property name="flat">
+      <bool>true</bool>
+     </property>
+     <layout class="QFormLayout" name="measurementForm">
+      <item row="0" column="0">
+       <widget class="QLabel" name="rateLabel">
+        <property name="text">
+         <string>Sampling rate (Hz)</string>
+        </property>
+        <property name="buddy">
+         <cstring>rateValue</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QLabel" name="rateValue">
+        <property name="text">
+         <string>From the data</string>
+        </property>
+        <property name="toolTip">
+         <string>Inferred from the timestamps in the data file. A wrong value means the timestamps are wrong.</string>
+        </property>
+        <property name="textInteractionFlags">
+         <set>Qt::TextInteractionFlag::TextSelectableByMouse</set>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QLabel" name="rateNote">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="radiusLabel">
+        <property name="text">
+         <string>Bead radius (nm)</string>
+        </property>
+        <property name="buddy">
+         <cstring>radiusSpin</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QDoubleSpinBox" name="radiusSpin">
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="maximum">
+         <double>100000.000000000000000</double>
+        </property>
+        <property name="specialValueText">
+         <string>Not set</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="cvLabel">
+        <property name="text">
+         <string>Radius CV (%)</string>
+        </property>
+        <property name="toolTip">
+         <string>Coefficient of variation of the bead radius, as stated by the manufacturer</string>
+        </property>
+        <property name="buddy">
+         <cstring>cvSpin</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QDoubleSpinBox" name="cvSpin">
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="maximum">
+         <double>100.000000000000000</double>
+        </property>
+        <property name="value">
+         <double>5.000000000000000</double>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="0">
+       <widget class="QLabel" name="temperatureLabel">
+        <property name="text">
+         <string>Temperature (K)</string>
+        </property>
+        <property name="buddy">
+         <cstring>temperatureSpin</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="1">
+       <widget class="QDoubleSpinBox" name="temperatureSpin">
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="maximum">
+         <double>500.000000000000000</double>
+        </property>
+        <property name="specialValueText">
+         <string>Not set</string>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="0">
+       <widget class="QLabel" name="axisLabel">
+        <property name="text">
+         <string>Variance axis</string>
+        </property>
+        <property name="toolTip">
+         <string>Lateral axis along the magnetic field, used for the variance and the fits</string>
+        </property>
+        <property name="buddy">
+         <cstring>axisCombo</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="1">
+       <widget class="QComboBox" name="axisCombo">
+        <item>
+         <property name="text">
+          <string>x</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>y</string>
+         </property>
+        </item>
+       </widget>
+      </item>
+      <item row="6" column="1">
+       <widget class="QLabel" name="axisNote">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <spacer name="inspectorSpacer">
+     <property name="orientation">
+      <enum>Qt::Orientation::Vertical</enum>
+     </property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QLabel" name="statusLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="continueButton">
+     <property name="text">
+      <string>Continue</string>
+     </property>
+     <property name="default">
+      <bool>true</bool>
+     </property>
+     <property name="toolTip">
+      <string>Check that traces and magnet positions match, then go to Plateaus</string>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>setupCombo</tabstop>
+  <tabstop>txtRadio</tabstop>
+  <tabstop>hdfRadio</tabstop>
+  <tabstop>traceButton</tabstop>
+  <tabstop>motorButton</tabstop>
+  <tabstop>hdfButton</tabstop>
+  <tabstop>radiusSpin</tabstop>
+  <tabstop>cvSpin</tabstop>
+  <tabstop>temperatureSpin</tabstop>
+  <tabstop>axisCombo</tabstop>
+  <tabstop>continueButton</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

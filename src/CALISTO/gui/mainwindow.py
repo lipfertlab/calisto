@@ -1,0 +1,294 @@
+# CALISTO — Copyright (C) 2026 Alptuğ Ulugöl and Stefanie Pritzl
+# Licensed under the GNU General Public License v3.0 — see LICENSE
+"""Main window: workflow sidebar, one page per step, status bar with the analysis inputs."""
+from importlib.metadata import PackageNotFoundError, version
+
+from PySide6.QtCore import QEvent, QLocale, QObject, QSize, Qt, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QFont, QIcon, QKeySequence, QPalette
+from PySide6.QtWidgets import (QLabel, QListWidgetItem, QMessageBox, QSizePolicy, QStyle,
+                               QStyledItemDelegate, QVBoxLayout, QWidget)
+
+from .pages.data import DataPage
+from .uiloader import load_ui
+from .session import add_session_actions
+
+USER_GUIDE_URL = "https://github.com/lipfertlab/calisto/blob/main/CALISTO_USER_GUIDE.md"
+
+# (key, sidebar title, theme icon, method of the force-calibration hub that opens the step's view)
+SECTIONS = [
+    ("Prepare", [
+        ("data", "Data", "DocumentOpen", None),
+        ("plateaus", "Plateaus", "FormatJustifyLeft", "plot_magnet_button_clicked"),
+        ("traces", "Traces", "MultimediaPlayer", "plot_traces_button_clicked"),
+        ("reference", "Reference beads", "SystemSearch", "identify_suitable_reference_beads_button_clicked"),
+        ("offsets", "Offsets", "ZoomFitBest", None),
+        ("rotation", "Rotation test", "ViewRefresh", None),
+    ]),
+    ("Calibrate", [
+        ("noise", "Noise test", "AudioVolumeHigh", "identify_stable_regions_button_clicked"),
+        ("forces", "Forces per bead", "InputGaming", "forces_per_bead_button_clicked"),
+        ("master", "Master curve", "DocumentProperties", "force_calibration_curve_button_clicked"),
+    ]),
+    ("Legacy", [
+        ("hub", "Old controls", "Computer", None),
+    ]),
+]
+STEPS = [step for _, steps in SECTIONS for step in steps]
+# steps whose inputs live in a group box of the hub: shown above the step's view
+STEP_CONTROLS = {"offsets": "OffsetBox", "rotation": "rotation_curve_box"}
+
+
+def step_badge(key, state):
+    """Short state text shown at the right of a sidebar row ('' = nothing to show)."""
+    specs = state.get("bead_specs")
+    if key == "data" and state.get("bead_pos") is not None:
+        return f"{state['bead_pos'].shape[1]} beads"
+    if key == "plateaus" and state.get("plateaus") is not None:
+        return str(len(state["plateaus"]))
+    if key in ("traces", "reference") and specs is not None and len(specs):
+        from ..engines.engine import BeadType
+        n = int((specs["Type"] == BeadType.REFERENCE).sum())
+        return f"{n} ref" if n else ""
+    done = {"offsets": "offset_type", "rotation": "rotation_classification",
+            "noise": "stability", "master": "master_curve_params"}
+    return "\u2713" if key in done and state.get(done[key]) is not None else ""
+
+
+class SidebarDelegate(QStyledItemDelegate):
+    """Source-list rows: section headers in small caps, step badges right-aligned in secondary text."""
+
+    def paint(self, painter, option, index):
+        if index.data(HEADER_ROLE):
+            painter.save()
+            font = QFont(option.font)
+            font.setPointSizeF(font.pointSizeF() * 0.85)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.setPen(option.palette.color(QPalette.ColorRole.PlaceholderText))
+            painter.drawText(option.rect.adjusted(12, 0, -8, -2), int(Qt.AlignLeft | Qt.AlignBottom), index.data())
+            painter.restore()
+            return
+        super().paint(painter, option, index)
+        badge = index.data(BADGE_ROLE)
+        if badge:
+            painter.save()
+            selected = option.state & QStyle.StateFlag.State_Selected
+            painter.setPen(option.palette.color(QPalette.ColorRole.HighlightedText if selected
+                                                else QPalette.ColorRole.PlaceholderText))
+            painter.drawText(option.rect.adjusted(0, 0, -12, 0), int(Qt.AlignRight | Qt.AlignVCenter), badge)
+            painter.restore()
+
+
+HEADER_ROLE = Qt.ItemDataRole.UserRole + 1
+BADGE_ROLE = Qt.ItemDataRole.UserRole + 2
+
+
+def calisto_version():
+    try:
+        return version("CALISTO")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+class MainWindow(QObject):
+    """Owns the window loaded from mainwindow.ui (QUiLoader cannot fill a subclass)."""
+
+    def __init__(self, state_manager):
+        super().__init__()
+        self.state_manager = state_manager
+        self.window = load_ui("mainwindow")
+        self.window.installEventFilter(self)
+        self.window.show_step_widget = self.show_step_widget  # used by the old hub window
+        w = self.window
+        self.steps, self.pages, self.rows = {}, {}, {}
+        h = w.stepList.fontMetrics().height()
+        n = 0
+        for section, steps in SECTIONS:
+            header = QListWidgetItem(section.upper())
+            header.setFlags(Qt.ItemFlag.NoItemFlags)
+            header.setData(HEADER_ROLE, True)
+            header.setSizeHint(QSize(0, int(h * 2.2)))
+            w.stepList.addItem(header)
+            for key, title, icon, _ in steps:
+                item = QListWidgetItem(QIcon.fromTheme(getattr(QIcon.ThemeIcon, icon)), title)
+                item.setData(Qt.ItemDataRole.UserRole, key)
+                item.setSizeHint(QSize(0, int(h * 1.9)))
+                w.stepList.addItem(item)
+                self.rows[key] = w.stepList.count() - 1
+                page = self._placeholder(key)
+                w.pages.addWidget(page)
+                self.steps[key], self.pages[key] = n, page
+                if n < 9:
+                    action = QAction(f"Go to {title}", w)
+                    action.setShortcut(QKeySequence(f"Ctrl+{n + 1}"))
+                    action.triggered.connect(lambda _=False, k=key: self.go_to(k))
+                    w.menuView.addAction(action)
+                n += 1
+        self._style_sidebar()
+        w.stepList.currentRowChanged.connect(self._row_changed)
+        w.actionToggleSidebar.toggled.connect(w.stepList.setVisible)
+        w.actionToggleSidebar.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.FormatJustifyLeft))
+        w.actionToggleInspector.setIcon(QIcon.fromTheme(QIcon.ThemeIcon.DocumentProperties))
+        w.toolbar.addWidget(self._spacer())
+        w.toolbar.addAction(w.actionToggleInspector)
+        w.actionToggleInspector.toggled.connect(self._show_inspector)
+        w.setUnifiedTitleAndToolBarOnMac(True)
+        w.actionQuit.setShortcut(QKeySequence.StandardKey.Quit)
+        w.actionQuit.triggered.connect(w.close)
+        w.actionUserGuide.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(USER_GUIDE_URL)))
+        w.actionAbout.triggered.connect(self._about)
+
+        self.data_page = DataPage(state_manager)
+        self.data_page.ready.connect(self._data_ready)
+        self._set_page("data", self.data_page)
+        add_session_actions(w, w.menuFile, state_manager, self.data_page.worker_manager,
+                            on_opened=self._data_ready)
+        w.menuFile.addAction(w.actionQuit)  # keep Quit last
+        self.hub = None
+
+        self.inputs = QLabel()
+        w.statusbar.addPermanentWidget(self.inputs)
+        state_manager.stateChanged.connect(self._update_inputs)
+        state_manager.stateChanged.connect(self._update_badges)
+        self._update_inputs(state_manager._state)
+        w.stepList.setCurrentRow(self.rows["data"])
+
+    def _style_sidebar(self):
+        w = self.window
+        lst = w.stepList
+        lst.setItemDelegate(SidebarDelegate(lst))
+        lst.setFrameShape(lst.Shape.NoFrame)
+        lst.setIconSize(QSize(16, 16))
+        lst.viewport().setBackgroundRole(QPalette.ColorRole.Window)  # sidebar and inspector: window colour
+        w.pages.setBackgroundRole(QPalette.ColorRole.Base)            # canvas: document colour
+        w.pages.setAutoFillBackground(True)
+        lst.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        w.splitter.setHandleWidth(1)
+        w.splitter.setStretchFactor(0, 0)
+        w.splitter.setStretchFactor(1, 1)
+        w.splitter.setSizes([220, 1060])
+
+    @staticmethod
+    def _spacer():
+        s = QWidget()
+        s.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        return s
+
+    def _show_inspector(self, visible):
+        for page in self.pages.values():
+            if hasattr(page, "inspector"):
+                page.inspector.setVisible(visible)
+
+    def _update_badges(self, state):
+        lst = self.window.stepList
+        for key, row in self.rows.items():
+            lst.item(row).setData(BADGE_ROLE, step_badge(key, state))
+
+    # pages -----------------------------------------------------------------
+    def _placeholder(self, key):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        text = "Load data on the Data page first." if key != "data" else ""
+        label = QLabel(text, alignment=Qt.AlignmentFlag.AlignCenter)
+        label.setWordWrap(True)
+        layout.addWidget(label)
+        page.message = label
+        return page
+
+    def _set_page(self, key, widget):
+        old = self.pages[key]
+        index = self.steps[key]
+        widget.setWindowFlags(Qt.WindowType.Widget)
+        self.window.pages.insertWidget(index, widget)
+        self.window.pages.removeWidget(old)
+        self.pages[key] = widget
+        if old is not widget:
+            old.close()
+            old.deleteLater()
+
+    def _controls_page(self, key):
+        """Step page = the hub's input box on top, the view (or a hint) below."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(getattr(self.hub, STEP_CONTROLS[key]))
+        hint = QLabel("Choose the inputs above; the result appears here.", alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(hint, 1)
+        page.view = hint
+        return page
+
+    def show_step_widget(self, key, widget):
+        """Put a view of the old hub into its step's page and show it."""
+        page = self.pages[key]
+        if key in STEP_CONTROLS and hasattr(page, "view"):
+            widget.setWindowFlags(Qt.WindowType.Widget)
+            page.layout().replaceWidget(page.view, widget)
+            if page.view is not widget:
+                page.view.close()
+                page.view.deleteLater()
+            page.view = widget
+        else:
+            self._set_page(key, widget)
+        self.window.stepList.blockSignals(True)  # may be called from inside _row_changed
+        self.window.stepList.setCurrentRow(self.rows[key])
+        self.window.stepList.blockSignals(False)
+        self.window.pages.setCurrentIndex(self.steps[key])
+
+    def go_to(self, key):
+        self.window.stepList.setCurrentRow(self.rows[key])
+
+    def _row_changed(self, row):
+        key = self.window.stepList.item(row).data(Qt.ItemDataRole.UserRole)
+        if key is None:
+            return
+        method = next(step[3] for step in STEPS if step[0] == key)
+        row = self.steps[key]
+        page = self.pages[key]
+        if self.hub is not None and method and getattr(page, "message", None) is not None:
+            page.message.setText("This step is not available yet. The message shown explains what is missing; "
+                                 "the controls are on the Overview page.")
+            getattr(self.hub, method)()  # first visit: the hub builds the view and puts it here
+            if self.pages[key] is not page:
+                return  # show_step_widget switched to the new page
+        self.window.pages.setCurrentIndex(row)
+
+    def _data_ready(self):
+        """Data verified (or session opened): build the old hub that still owns the later steps."""
+        from .fcalibration import FCWindow
+        if self.hub is not None:
+            self.hub.close()
+        self.hub = FCWindow(self.state_manager)
+        self._set_page("hub", self.hub)
+        for key in STEP_CONTROLS:
+            self._set_page(key, self._controls_page(key))
+        self.go_to("plateaus")
+
+    # status bar ------------------------------------------------------------
+    def _update_inputs(self, state):
+        parts = []
+        if state.get("config_setup"):
+            parts.append(f"Setup {state['config_setup']}")
+        if state.get("axis") is not None:
+            parts.append(f"axis {'xyz'[state['axis']]}")
+        if state.get("bead_radius") is not None:
+            cv = state.get("bead_radius_cv")
+            parts.append(f"R {state['bead_radius']:g} nm" + (f" ± {100 * cv:g} %" if cv is not None else ""))
+        if state.get("temperature") is not None:
+            parts.append(f"T {state['temperature']:g} K")
+        if state.get("fsample") is not None:
+            parts.append(f"{QLocale().toString(float(state['fsample']), 'f', 2)} Hz")
+        self.inputs.setText(" · ".join(parts))
+
+    def _about(self):
+        QMessageBox.about(self.window, "About CALISTO",
+                          f"CALISTO {calisto_version()}\nMagnetic tweezers force calibration.\n"
+                          "Licensed under the GNU General Public License v3.0.")
+
+    # lifetime --------------------------------------------------------------
+    def eventFilter(self, obj, event):
+        if obj is self.window and event.type() == QEvent.Type.Close:
+            for page in self.pages.values():
+                page.close()  # stops background jobs of the embedded windows
+        return False
+
+    def show(self):
+        self.window.show()

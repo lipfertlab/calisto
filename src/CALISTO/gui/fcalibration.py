@@ -2,7 +2,6 @@
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 from PySide6.QtGui import QGuiApplication, QCursor
 from PySide6.QtWidgets import (
-    QMenuBar,
     QFrame,
     QSizePolicy,
     QSpacerItem,
@@ -27,7 +26,6 @@ from .noisestability import NoiseStabilityWindow
 from .calibration import CalibrationPlotterWindow
 from .magposplotter import MagPosPlotterWindow
 from .worker import WorkerManager
-from .session import add_session_actions
 
 from pathlib import Path
 import sys
@@ -62,9 +60,6 @@ class FCWindow(QWidget):
 
         self.layout = QGridLayout()
         self.setLayout(self.layout)
-        menubar = QMenuBar(self)
-        self.layout.setMenuBar(menubar)
-        add_session_actions(self, menubar.addMenu("&File"), self.state_manager, self.worker_manager)
 
         self.leftcol = self.create_leftcol()
         self.leftcol.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
@@ -112,6 +107,14 @@ class FCWindow(QWidget):
         layout.addWidget(self.force_calibration_box, 6, 0)
 
         return col
+
+    def _present(self, step, widget):
+        """Show a view in its step's page of the main window, or as a window on its own."""
+        host = self.window()
+        if hasattr(host, "show_step_widget"):
+            host.show_step_widget(step, widget)
+        else:
+            widget.show()
 
     def closeEvent(self, event):
         self._precompute_timer.stop()
@@ -460,11 +463,11 @@ class FCWindow(QWidget):
     def plot_traces_button_clicked(self):
 
         self.traceplotter = TracePlotterWindow(self, self.state_manager)
-        self.traceplotter.show()
+        self._present("traces", self.traceplotter)
 
     def plot_magnet_button_clicked(self):
         self.magposplotter = MagPosPlotterWindow(self, self.state_manager)
-        self.magposplotter.show()
+        self._present("plateaus", self.magposplotter)
 
     def offset_method_changed(self, index):
         match index:
@@ -579,7 +582,7 @@ class FCWindow(QWidget):
     def offset_data_analyze_button_clicked(self):
         self.state_manager.set_state("measurements_outdated", True)
         self.offsetplotter = OffsetPlotterWindow(self, self.state_manager)
-        self.offsetplotter.show()
+        self._present("offsets", self.offsetplotter)
 
     def offset_filter_changed(self):
         try:
@@ -607,24 +610,24 @@ class FCWindow(QWidget):
             except ValueError as e:
                 self.force_calibration_status_label.setText(f"Automatic rotation classification skipped: {e}")
         self.rotation_plotter = RotationPlotterWindow(self, self.state_manager)
-        self.rotation_plotter.show()
+        self._present("rotation", self.rotation_plotter)
 
     def forces_per_bead_button_clicked(self):
         # Don't prepare measurements here - CalibrationPlotterWindow handles it asynchronously
         self.forces_per_bead_plotter = CalibrationPlotterWindow(
             self, self.state_manager
         )
-        self.forces_per_bead_plotter.show()
+        self._present("forces", self.forces_per_bead_plotter)
 
     def force_calibration_curve_button_clicked(self):
         # Don't prepare measurements here - MasterCurvePlotterWindow handles it asynchronously
         self.master_curve_plotter = MasterCurvePlotterWindow(self, self.state_manager)
-        self.master_curve_plotter.show()
+        self._present("master", self.master_curve_plotter)
 
     def identify_stable_regions_button_clicked(self):
 
         self.noise_stability_plotter = NoiseStabilityWindow(self, self.state_manager)
-        self.noise_stability_plotter.show()
+        self._present("noise", self.noise_stability_plotter)
 
     def identify_suitable_reference_beads_button_clicked(self):
         bead_specs = self.state_manager.get_state("bead_specs")
@@ -639,7 +642,7 @@ class FCWindow(QWidget):
             return
 
         self.refplotter = RefPlotterWindow(self, self.state_manager)
-        self.refplotter.show()
+        self._present("reference", self.refplotter)
 
     def get_force_calibration_status(self):
         waiting = []

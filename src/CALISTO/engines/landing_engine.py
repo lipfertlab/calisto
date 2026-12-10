@@ -125,7 +125,11 @@ def prepare_dataframe(state_manager):
     )
 
     bead_type = state_manager.get_state("bead_type")
-    if bead_type is None:
+    survey = state_manager.get_state("bead_survey")
+    include = np.repeat(True, nbeads)
+    if survey is not None and len(survey.types) == nbeads:
+        bead_type, include = np.array(survey.types, dtype=object), survey.include.copy()
+    elif bead_type is None:
         bead_type = np.repeat(BeadType.MAGNETIC, nbeads)
 
     bead_specs["Type"] = bead_type
@@ -133,7 +137,7 @@ def prepare_dataframe(state_manager):
 
     bead_specs["Tether Type"] = np.repeat(TetherType.NICKED, nbeads)
     bead_specs["Test Result"] = np.repeat(TestResult.NOT_TESTED, nbeads)
-    bead_specs["Include"] = np.repeat(True, nbeads)
+    bead_specs["Include"] = include
     state_manager.delete_state("bead_type")
     state_manager.set_state("bead_specs", bead_specs)
     state_manager.set_state("bead_specs_outdated", False)
@@ -157,6 +161,7 @@ def prepare_dataframe(state_manager):
         "axis",
         "config_setup",
         "config",
+        "bead_survey",
     ]
     for key in list(state_manager.keys()):
         if key not in keys_not_to_delete:

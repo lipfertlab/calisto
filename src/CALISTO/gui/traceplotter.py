@@ -202,7 +202,7 @@ class TracePlotterWindow(QWidget):
                     time = self.state_manager.get_state("time")
                     r = beadpos[:, beadid, i]
                     if i != 2:#not z-axis
-                        r = r - np.mean(r)  # center x and y around 0 (new array: raw data stays untouched)
+                        r = r - np.nanmean(r)  # center x and y around 0 (new array: raw data stays untouched)
 
                     self.plot_items[ax][beadid] = pwidget.plot(
                         time, r, pen=pen, autoDownsample=True
