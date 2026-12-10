@@ -6,8 +6,8 @@ from . import parallel_fits
 from .fit_engine import wlcfunc  # re-exported: gui/calibration.py uses engine.wlcfunc
 from .mtstats import mean_with_error
 from . import gamma_check
+import json
 import yaml
-import pickle as pkl
 from pathlib import Path
 import pandas as pd
 
@@ -266,85 +266,88 @@ def compute_forces_from_measurements(measurements, state_manager):
     return fullmagpos, fullforces, measurements
 
 
-def export_calibration(method, path, state_manager):
+def export_calibration(method, path, state_manager, write_csv=False):
+    """Write `<name>.h5` (all tables, session) and `<name>.yaml` (human-readable curve).
+
+    With `write_csv`, the tables are also written as `<name>_<table>.csv`.
+    """
+    from . import export_engine, session_engine
+    path = Path(path)
     fitparams = state_manager.get_state("master_curve_params", None)
     if not fitparams or method not in fitparams:
         raise ValueError(f"No master curve fit available for {method}.")
-    fitparams = fitparams[method]
     fitmodel = state_manager.get_state("master_curve_model", None)
-
-    fullmagpos, fullforces, _ = get_all_forces_v_magpos(state_manager)
-    np.savez(path.with_suffix(".npz"), mag_pos=fullmagpos,
-             **{f"forces_{m}": f for m, f in fullforces.items()})
-
-    magposrange = np.linspace(0, 15, 100)
-    if fitmodel == "Double Exponential":
-        modeltext = r"$ F(z) = F_{max} (c e^{-z/a} + (1-c) e^{-z/b}) $"
-        yamlout = {
-            "Model": modeltext,
-            "F_{max}": float(fitparams[0]),
-            "a": float(fitparams[1]),
-            "b": float(fitparams[2]),
-            "c": float(fitparams[3]),
-            "Calibration_method": method,
-            "Force_unit": "pN",
-            "Length_unit": "mm",
-        }
-        forces = two_term_exp(magposrange, *(fitparams[:-1]))
-
-    elif fitmodel == "Single Exponential":
-        modeltext = r"$ F(z) = F_{max} e^{-z/l} $"
-        yamlout = {
-            "Model": modeltext,
-            "F_{max}": float(fitparams[0]),
-            "l": float(fitparams[1]),
-            "Calibration_method": method,
-            "Force_unit": "pN",
-            "Length_unit": "mm",
-        }
-        forces = single_exp(magposrange, *(fitparams[:-1]))
-
-    else:
+    if fitmodel not in ("Double Exponential", "Single Exponential"):
         raise ValueError(f"Unknown fit model: {fitmodel}")
+    sample = path.stem
 
-    with open(path, "w") as f:
-        yaml.dump(yamlout, f, sort_keys=False)
-
-    forcetable = np.zeros((len(magposrange), 2))
-    forcetable[:, 0] = magposrange
-    forcetable[:, 1] = forces
-    forcetablepath = path.parent / (path.stem + "_forcetable.csv")
-    np.savetxt(
-        forcetablepath,
-        forcetable,
-        delimiter=",",
-        header="Magnet_Position[mm],Force[pN]",
-        comments="",
-    )
-
-    beads, checks = export_all_bead_data(path, state_manager)  # Export bead data to CSV
-    master = {m: master_curve(fitmodel, p) for m, p in state_manager.get_state("master_curve_params").items()}
-    scale_factors(beads, master, checks).to_csv(path.parent / (path.stem + "_scale_factors.csv"), index=False)
-    params, curves, per_bead = master_curve_uncertainty(beads, fitmodel, state_manager.get_state("master_curve_force_ub"))
-    for suffix, table in (("parameters", params), ("curve", curves), ("beads", per_bead)):
-        table.to_csv(path.parent / f"{path.stem}_master_curve_uncertainty_{suffix}.csv", index=False)
+    own, checks = export_all_bead_data(path, state_manager)
+    own.insert(0, "Sample", sample)
+    ext = state_manager.get_state("ext_plateaus")
+    plateaus = own if ext is None else pd.concat([own, ext], ignore_index=True)
+    master = {m: master_curve(fitmodel, p) for m, p in fitparams.items()}
+    params, curves, per_bead = master_curve_uncertainty(plateaus, fitmodel, state_manager.get_state("master_curve_force_ub"))
+    by_plateau, by_bead = rejection_summary(own)
+    tables = {
+        "plateaus": plateaus,
+        "master_curve_parameters": params,
+        "master_curve_curve": curves,
+        "master_curve_beads": per_bead,
+        "scale_factors": scale_factors(own, master, checks),
+        "rejections_by_plateau": by_plateau,
+        "rejections_by_bead": by_bead,
+        "beads": state_manager.get_state("bead_specs").reset_index(names="#Bead_ID"),
+        "rotation_classification": state_manager.get_state("rotation_classification"),
+    }
     if state_manager.get_state("offset_traces", None) is not None:
         from .offset_engine import batch_offsets
-        batch_offsets(state_manager).to_csv(path.parent / (path.stem + "_offsets.csv"), index=False)
-    beadspecs = state_manager.get_state("bead_specs")
-    beadtable_path = path.parent / (path.stem + "_bead_property_table.csv")
-    beadspecs.to_csv(beadtable_path, index=False)
+        tables["offsets"] = batch_offsets(state_manager)
 
-    return
+    session = session_engine.session_dict(state_manager)
+    export_engine.write_calibration_file(
+        path.with_suffix(".h5"), tables,
+        {"calisto_version": session["calisto_version"], "sample": sample,
+         "calibration_method": method, "model": fitmodel},
+        json.dumps(session, allow_nan=False))
+    _write_calibration_yaml(path.with_suffix(".yaml"), method, fitmodel, fitparams[method],
+                            params, curves, session["calisto_version"])
+    if write_csv:
+        export_engine.write_csv_tables(path, tables)
+
+
+def _write_calibration_yaml(path, method, fitmodel, fitparams, params, curves, calisto_version):
+    """Human-readable master curve: model, parameters with uncertainties, curve table."""
+    row = params.set_index("Method").loc[method] if method in set(params.get("Method", [])) else None
+    se = lambda k: float(row[f"{k}_Jackknife_SE"]) if row is not None else None
+    if fitmodel == "Double Exponential":
+        out = {"Model": r"$ F(z) = F_{max} (c e^{-z/a} + (1-c) e^{-z/b}) $",
+               "F_{max}": float(fitparams[0]), "a": float(fitparams[1]),
+               "b": float(fitparams[2]), "c": float(fitparams[3])}
+        errors = {"F_{max}": se("Fmax"), "a": se("l1"), "b": se("l2"), "c": se("c")}
+    else:
+        out = {"Model": r"$ F(z) = F_{max} e^{-z/l} $", "F_{max}": float(fitparams[0]), "l": float(fitparams[1])}
+        errors = {"F_{max}": se("Fmax"), "l": se("l1")}
+    out.update({
+        "Calibration_method": method,
+        "Force_unit": "pN",
+        "Length_unit": "mm",
+        "Jackknife_standard_errors": errors,
+        "Number_of_beads": int(row["N_Beads"]) if row is not None else None,
+        "New_bead_RMS_log_ratio": float(row["CV_RMS_Log_Ratio"]) if row is not None else None,
+        "CALISTO_version": calisto_version,
+    })
+    if f"F_{method}" in curves:
+        out["Curve"] = {
+            "columns": ["Magnet_Position [mm]", "Force [pN]", "Force_Jackknife_SE [pN]"],
+            "rows": [[round(float(x), 4), float(f), float(e)] for x, f, e in
+                     zip(curves["Magnet_Position"], curves[f"F_{method}"], curves[f"F_{method}_Jackknife_SE"])],
+        }
+    with open(path, "w") as f:
+        yaml.safe_dump(out, f, sort_keys=False, default_flow_style=None, width=120)
 
 
 def export_all_bead_data(path, state_manager):
-    """
-    Export all bead data to pandas DataFrame and save it to a CSV file
-    :param path: Path to save the CSV file
-    :param state_manager: StateManager instance containing the bead data
-    :return: None
-    """
+    """Per-plateau table of every magnetic bead (excluded plateaus too) and the gamma checks."""
     measurements = prepare_multibeadmeasurement(state_manager)
     include = state_manager.get_state("inclusion")
     type = state_manager.get_state("bead_specs")["Type"].to_numpy()
@@ -393,13 +396,7 @@ def export_all_bead_data(path, state_manager):
                 })
             bead_data["Gamma_Check"] = checks[bead_id]["passed"]
             all_bead_data.append(bead_data)
-    csvpath = path.with_suffix(".csv")
-    df = pd.DataFrame(all_bead_data)
-    df.to_csv(csvpath, index=False, header=True)
-    by_plateau, by_bead = rejection_summary(df)
-    by_plateau.to_csv(path.parent / (path.stem + "_rejections_by_plateau.csv"), index=False)
-    by_bead.to_csv(path.parent / (path.stem + "_rejections_by_bead.csv"), index=False)
-    return df, checks
+    return pd.DataFrame(all_bead_data), checks
 
 
 def master_curve(model, params):
@@ -475,59 +472,25 @@ def rejection_summary(df):
     return by_plateau, by_bead
 
 
-class _ArrayOnlyUnpickler(pkl.Unpickler):
-    """Reads the old .pkl exports: dicts of NumPy arrays and nothing else."""
-
-    _ALLOWED = {
-        (mod, name)
-        for mod in ("numpy.core.multiarray", "numpy._core.multiarray")
-        for name in ("_reconstruct", "scalar")
-    } | {("numpy", "ndarray"), ("numpy", "dtype")}
-
-    def find_class(self, module, name):
-        if (module, name) not in self._ALLOWED:
-            raise pkl.UnpicklingError(f"{module}.{name} is not allowed in a calibration file")
-        return super().find_class(module, name)
-
-
 def read_force_calibration_file(path):
-    """Return (mag_pos, forces) from an exported .npz, or an old .pkl export."""
-    path = Path(path)
-    if path.suffix == ".pkl":
-        with open(path, "rb") as f:
-            data = _ArrayOnlyUnpickler(f).load()
-        mag_pos, forces = data["mag_pos"], data["forces"]
-    else:
-        with np.load(path, allow_pickle=False) as data:
-            mag_pos = data["mag_pos"]
-            forces = {m: data[f"forces_{m}"] for m in ("PSD", "AV", "HV")}
-    mag_pos = np.asarray(mag_pos, dtype=float)
-    forces = {m: np.asarray(forces[m], dtype=float) for m in ("PSD", "AV", "HV")}
-    for m, f in forces.items():
-        if mag_pos.ndim != 1 or f.ndim != 2 or f.shape[0] != mag_pos.size:
-            raise ValueError(f"{path.name}: {m} forces do not match the magnet positions")
-    return mag_pos, forces
+    """Plateaus used for the master curve in an exported `.h5` file (Exclusion empty)."""
+    from .export_engine import read_table
+    df = read_table(path, "plateaus")
+    return df[df["Exclusion"] == ""].reset_index(drop=True)
 
 
 def load_force_calibration_data(path, state_manager):
-    """Add the forces of an exported calibration file to the master curve data."""
-    mag_pos, forces = read_force_calibration_file(path)
-
-    ext_magpos = state_manager.get_state("ext_mag_pos")
-    if ext_magpos is None:
-        ext_magpos = mag_pos
-    else:
-        ext_magpos = np.hstack([ext_magpos, mag_pos])
-
-    state_manager.set_state("ext_mag_pos", ext_magpos)
-
-    ext_forces = state_manager.get_state("ext_forces")
-    if ext_forces is None:
-        ext_forces = forces
-    else:
-        for key in forces.keys():
-            ext_forces[key] = np.vstack([ext_forces[key], forces[key]])
-    state_manager.set_state("ext_forces", ext_forces)
+    """Add the beads of an exported calibration file to the master curve data."""
+    from .engine import record_data_file
+    new = read_force_calibration_file(path)
+    ext = state_manager.get_state("ext_plateaus")
+    ext = new if ext is None else pd.concat([ext, new], ignore_index=True).drop_duplicates(ignore_index=True)
+    state_manager.set_state("ext_plateaus", ext)
+    state_manager.set_state("ext_mag_pos", ext["Magnet_Position"].to_numpy(float))
+    state_manager.set_state("ext_forces", {m: ext[[f"Force_{m}", f"Force_Error_{m}"]].to_numpy(float)
+                                           for m in ("PSD", "AV", "HV")})
+    n = sum(r.startswith("import_") for r in (state_manager.get_state("data_files") or {}))
+    record_data_file(state_manager, f"import_{n + 1}", path)
 
 
 def clear_external_force_calibration_data(state_manager):
@@ -538,6 +501,9 @@ def clear_external_force_calibration_data(state_manager):
     """
     state_manager.delete_state("ext_mag_pos")
     state_manager.delete_state("ext_forces")
+    state_manager.delete_state("ext_plateaus")
+    files = state_manager.get_state("data_files") or {}
+    state_manager.set_state("data_files", {r: v for r, v in files.items() if not r.startswith("import_")})
 
 
 def _fit_master(model, x, y):
@@ -569,6 +535,9 @@ def master_curve_uncertainty(df, model, force_ub=None, n_grid=50):
     Returns (parameters table, curve table on a magnet-position grid, per-bead table).
     """
     params_rows, bead_rows = [], []
+    df = df.copy()
+    if "Sample" in df:  # beads of different samples are different beads
+        df["#Bead_ID"] = df["Sample"].astype(str) + "/" + df["#Bead_ID"].astype(str)
     used = df[df["Exclusion"] == ""]
     unfiltered = df[df["Exclusion"].isin(["", "noise"])]
     lo, hi = used["Magnet_Position"].min(), used["Magnet_Position"].max()

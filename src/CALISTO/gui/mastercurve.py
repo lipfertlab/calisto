@@ -1,6 +1,7 @@
 # CALISTO — Copyright (C) 2026 Alptuğ Ulugöl and Stefanie Pritzl
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 from PySide6.QtWidgets import (
+    QCheckBox,
     QLabel,
     QComboBox,
     QPushButton,
@@ -203,6 +204,9 @@ class MasterCurvePlotterWindow(QWidget):
         self.exportbutton = QPushButton("Export Force Calibration")
         self.exportbutton.setEnabled(False)
         control_layout.addWidget(self.exportbutton, 12, 0, 1, 5)
+        self.csvcheck = QCheckBox("Also write CSV tables")
+        self.csvcheck.setToolTip("Write every table of the export as a CSV file next to the .h5 file")
+        control_layout.addWidget(self.csvcheck, 13, 0, 1, 5)
         self.exportbutton.clicked.connect(self.export_calibration)
         self.methodcombo.currentTextChanged.connect(self._update_export_enabled)
 
@@ -422,14 +426,15 @@ class MasterCurvePlotterWindow(QWidget):
             self,
             "Save Force Calibration",
             "",
-            "YAML Files (*.yaml);;All Files (*)",
+            "CALISTO Calibration (*.h5)",
             options=QFileDialog.Options(),
         )
         method = self.methodcombo.currentText()
         if path:
             path = Path(path)
             try:
-                engine.export_calibration(method, path, self.state_manager)
+                engine.export_calibration(method, path.with_suffix(".h5"), self.state_manager,
+                                          write_csv=self.csvcheck.isChecked())
             except Exception as e:
                 QMessageBox.critical(self, "Error", str(e))
 
@@ -440,7 +445,7 @@ class MasterCurvePlotterWindow(QWidget):
             self,
             "Import Force Calibration Data",
             "",
-            "Force data (*.npz *.pkl)",
+            "CALISTO Calibration (*.h5)",
             options=QFileDialog.Options(),
         )
         if not path:

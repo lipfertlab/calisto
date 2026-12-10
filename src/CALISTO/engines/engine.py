@@ -671,3 +671,18 @@ class MultiBeadMeasurement(MutableMapping):
                 bead.subtract_reference(reftrace)
 
         self.ref_subtracted = True
+
+
+def record_data_file(state_manager, role, path, file_type=None):
+    """Remember which file was loaded for `role`, for the session file."""
+    files = dict(state_manager.get_state("data_files") or {})
+    files[role] = {"path": str(Path(path).resolve()), "type": file_type.name if file_type else None}
+    if role == "hdf":
+        files.pop("trace", None), files.pop("motor", None)
+    elif role in ("trace", "motor"):
+        files.pop("hdf", None)
+    elif role == "rotation_hdf":
+        files.pop("rotation_trace", None), files.pop("rotation_motor", None)
+    elif role in ("rotation_trace", "rotation_motor"):
+        files.pop("rotation_hdf", None)
+    state_manager.set_state("data_files", files)

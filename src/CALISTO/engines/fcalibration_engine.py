@@ -6,6 +6,7 @@ import h5py
 import PySide6.QtWidgets as QtWidgets
 from scipy.interpolate import interp1d
 from .engine import (
+    record_data_file,
     BeadType,
     TetherType,
     FileType,
@@ -162,6 +163,7 @@ def offset_table_load(offset_table_path, status_manager):
     status_manager.set_state("measurements_outdated", True)
 
     offset_type_set(OffsetType.OFFSET_TABLE, status_manager)
+    record_data_file(status_manager, "offset_table", offset_table_path)
 
 
 def offset_data_load(offset_data_path, file_type, status_manager):
@@ -209,6 +211,7 @@ def offset_data_load(offset_data_path, file_type, status_manager):
 
     status_manager.set_state("offset_rawdata", data)
     status_manager.set_state("offset_time", time)
+    record_data_file(status_manager, "offset_data", offset_data_path, file_type)
 
 
 def offset_data_hdf_load(path):
@@ -259,6 +262,7 @@ def load_rot_hdfdatafile(path, state_manager):
     state_manager.set_state("rot_mag_time", mag_time)
     state_manager.set_state("rot_mag_pos", mag_pos)
     state_manager.set_state("rot_mag_rot", mag_rot)
+    record_data_file(state_manager, "rotation_hdf", path)
 
 
 def load_rot_datafile(path, state_manager):
@@ -292,6 +296,7 @@ def load_rot_datafile(path, state_manager):
     state_manager.set_state("rot_bead_pos", data)
     state_manager.delete_state("rotation_classification")
     state_manager.set_state("rot_#beads", data.shape[1])
+    record_data_file(state_manager, "rotation_trace", path)
 
 
 def load_rot_motor_datafile(path, state_manager):
@@ -325,6 +330,7 @@ def load_rot_motor_datafile(path, state_manager):
     state_manager.set_state("rot_mag_pos", mag_pos)
     state_manager.set_state("rot_mag_time", mag_time)
     state_manager.set_state("rot_mag_rot", mag_rot)
+    record_data_file(state_manager, "rotation_motor", path)
 
 
 def verify_rot_data_consistency(state_manager):

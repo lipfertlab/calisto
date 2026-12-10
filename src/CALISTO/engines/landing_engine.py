@@ -6,6 +6,7 @@ import h5py
 import pandas as pd
 
 from .engine import (
+    record_data_file,
     AttachmentType,
     BeadType,
     TetherType,
@@ -53,6 +54,7 @@ def load_bead_datafile(path, state_manager):
     state_manager.set_state("computed_fsample", fsample)
     state_manager.set_state("bead_specs_outdated", True)
     state_manager.set_state("measurements_outdated", True)
+    record_data_file(state_manager, "trace", path)
 
 
 def load_motor_datafile(path, state_manager):
@@ -84,6 +86,7 @@ def load_motor_datafile(path, state_manager):
     state_manager.set_state("mag_time", mag_time)
     state_manager.set_state("bead_specs_outdated", True)
     state_manager.set_state("measurements_outdated", True)
+    record_data_file(state_manager, "motor", path)
 
 
 def verify_data_consistency(state_manager):
@@ -142,6 +145,7 @@ def prepare_dataframe(state_manager):
         "#beads",
         "computed_fsample",
         "bead_specs_outdated",
+        "data_files",
         "measurements_outdated",
         "mag_pos",
         "mag_time",
@@ -157,6 +161,8 @@ def prepare_dataframe(state_manager):
     for key in list(state_manager.keys()):
         if key not in keys_not_to_delete:
             state_manager.delete_state(key)
+    files = state_manager.get_state("data_files") or {}  # offset/rotation data were cleared above
+    state_manager.set_state("data_files", {r: v for r, v in files.items() if r in ("hdf", "trace", "motor")})
 
 def isbeadkey(k):
     start = 0
@@ -224,3 +230,4 @@ def load_hdf_datafile(path, state_manager):
     state_manager.set_state("computed_fsample", fsample)
     state_manager.set_state("bead_specs_outdated", True)
     state_manager.set_state("measurements_outdated", True)
+    record_data_file(state_manager, "hdf", path)

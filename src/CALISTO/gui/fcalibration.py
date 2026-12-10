@@ -2,6 +2,7 @@
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 from PySide6.QtGui import QGuiApplication, QCursor
 from PySide6.QtWidgets import (
+    QMenuBar,
     QFrame,
     QSizePolicy,
     QSpacerItem,
@@ -26,6 +27,7 @@ from .noisestability import NoiseStabilityWindow
 from .calibration import CalibrationPlotterWindow
 from .magposplotter import MagPosPlotterWindow
 from .worker import WorkerManager
+from .session import add_session_actions
 
 from pathlib import Path
 import sys
@@ -60,6 +62,9 @@ class FCWindow(QWidget):
 
         self.layout = QGridLayout()
         self.setLayout(self.layout)
+        menubar = QMenuBar(self)
+        self.layout.setMenuBar(menubar)
+        add_session_actions(self, menubar.addMenu("&File"), self.state_manager, self.worker_manager)
 
         self.leftcol = self.create_leftcol()
         self.leftcol.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)

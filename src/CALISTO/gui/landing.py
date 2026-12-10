@@ -24,6 +24,7 @@ from ..engines import landing_engine as engine
 from ..engines.gamma_check import DEFAULT_CV
 from .worker import WorkerManager
 from .fcalibration import FCWindow
+from .session import add_session_actions
 
 
 checkmark = "\u2713"
@@ -208,6 +209,8 @@ class MainWindow(QMainWindow):
         self.datatype_changed(0)
 
         self.setCentralWidget(self.widget)
+        add_session_actions(self, self.menuBar().addMenu("&File"), self.state_manager,
+                            self.worker_manager, on_opened=self._session_opened)
 
         self.FCbtn.clicked.connect(self.activate_FC)
         self.state_manager.stateChanged.connect(self.on_state_changed)
@@ -413,6 +416,10 @@ class MainWindow(QMainWindow):
         engine.verify_data_consistency(self.state_manager)
         engine.prepare_dataframe(self.state_manager)
         return True
+
+    def _session_opened(self):
+        self.statusBar().showMessage("Session opened; forces are recomputed in the background.", 5000)
+        self._open_fc_window(None)
 
     def _open_fc_window(self, _):
         """Open FC window (runs in GUI thread)."""

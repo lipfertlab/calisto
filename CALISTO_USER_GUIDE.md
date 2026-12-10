@@ -106,10 +106,22 @@ For an acceptable bead, the force should generally decrease as the magnet moves 
 
 Back in **Force Calibration**, click **Get Master Force Calibration Curve**. The master window combines accepted beads and displays the HV, AV, and PSD points and fits as force versus magnet position. The pictured fit selector shows **Single Exponential**, with a displayed model of the form `F(z) = Fmax exp(−z/λ)`. The parameter table lists fitted values and a fit-quality statistic for each method. Other available models or parameters may depend on the CALISTO version.
 
-If needed, enter a force in **Fit until (pN)** and click **Apply** to change the range used for the fit. Compare the fitted lines with the data across the magnet positions you plan to use. **Import Force Calibration Data** allows previously calculated data to be brought into this view. Choose an **Export Method** (HV is selected in the screenshot), then click **Export Force Calibration** and save the result.The result contains the method, fit model, fit range so it can be interpreted later.
+If needed, enter a force in **Fit until (pN)** and click **Apply** to change the range used for the fit. Compare the fitted lines with the data across the magnet positions you plan to use. **Import Force Calibration Data** adds the beads of earlier exports (`.h5`) to this view, so several samples can be combined into one master curve. Choose an **Export Method** (HV is selected in the screenshot), then click **Export Force Calibration** and save the result. The export writes two files:
+
+- `<name>.h5`: one HDF5 file with every table (all plateaus with forces, trap stiffness, drag coefficient and its check; master-curve uncertainty; scale factors; rejection statistics; bead table; offsets; rotation classification), units and descriptions as attributes, and the session.
+
+- `<name>.yaml`: the master curve in plain text: model, parameters with jackknife standard errors, the expected error for a new bead, and the curve as a table.
+
+Tick **Also write CSV tables** to get every table as a separate CSV file as well.
 
 ![Master force calibration curve and export controls](calisto-user-guide-assets/10-master-curve.png)
 
+
+## Save and reopen a session
+
+**File > Save Session…** writes all analysis choices to a small JSON file: setup and parameters, reference beads, offsets, tether types, plateaus, selected regions, noise-test results and the master-curve model and fit range. The data files are referenced by path and checksum. **File > Save Session with Data…** writes one ZIP that also contains the original data files, so the analysis can be reopened on another computer.
+
+**File > Open Session…** in the start window loads a session or a session ZIP, reads the data files again and restores the choices; forces are then recomputed. If a data file is missing or has changed since the session was saved, CALISTO warns and lets you continue or abort.
 
 ## If a step is unavailable or results look wrong
 
