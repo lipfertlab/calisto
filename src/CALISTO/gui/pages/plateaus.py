@@ -43,6 +43,27 @@ def blend(a, b, f):
     return QColor.fromRgbF(*((1 - f) * x + f * y for x, y in zip(a.getRgbF()[:3], b.getRgbF()[:3])))
 
 
+def plateau_shading(t, mag, plateaus, tolerance, pal, y0, y1):
+    """Background items from y0 to y1: every second plateau in a band like the table's alternate rows,
+    and a tint towards the accent where the magnet moves (readings change by at least `tolerance`)."""
+    items = []
+    odd = plateaus[1::2]
+    if odd:
+        # AlternateBase is not what the macOS style paints for alternate rows: blend Base towards Text instead
+        band = blend(pal.color(QPalette.ColorRole.Base), pal.color(QPalette.ColorRole.Text), 0.06)
+        items.append(pg.BarGraphItem(x0=[t[pl[0]] for pl in odd], x1=[t[pl[-1]] for pl in odd],
+                                     y0=y0, y1=y1, brush=band, pen=pg.mkPen(None)))
+        items[-1].setZValue(-20)
+    moving = np.flatnonzero(np.abs(np.diff(mag)) >= tolerance)
+    if moving.size:
+        runs = np.split(moving, np.flatnonzero(np.diff(moving) > 1) + 1)
+        tint = blend(pal.color(QPalette.ColorRole.Base), pal.color(QPalette.ColorRole.Accent), 0.18)
+        items.append(pg.BarGraphItem(x0=[t[r[0]] for r in runs], x1=[t[min(r[-1] + 1, len(t) - 1)] for r in runs],
+                                     y0=y0, y1=y1, brush=tint, pen=pg.mkPen(None)))
+        items[-1].setZValue(-19)
+    return items
+
+
 class PlateausPage(QWidget):
     finished = Signal()  # user is done here: go to the next step
 
@@ -271,28 +292,10 @@ class PlateausPage(QWidget):
         pal = QPalette()
         self.plot.clear()
         self.plot.addItem(self.highlight)
-        # alternate colours so neighbouring plateaus stay apart; background bands like the table's rows
-        odd = plateaus[1::2]
-        if odd:
-            # AlternateBase is not what the macOS style paints for alternate rows: blend Base towards Text instead
-            band = blend(pal.color(QPalette.ColorRole.Base), pal.color(QPalette.ColorRole.Text), 0.06)
-            lo, hi = float(np.nanmin(mag)), float(np.nanmax(mag))
-            pad = (hi - lo) * 10 + 1
-            bands = pg.BarGraphItem(x0=[t[pl[0]] for pl in odd], x1=[t[pl[-1]] for pl in odd],
-                                    y0=lo - pad, y1=hi + pad, brush=band, pen=pg.mkPen(None))
-            bands.setZValue(-20)
-            self.plot.addItem(bands, ignoreBounds=True)
-        moving = np.flatnonzero(np.abs(np.diff(mag)) >= sm.get_state("tolerance"))
-        if moving.size:
-            # where the magnet moves: background tinted towards the accent, distinct from the plateau bands
-            runs = np.split(moving, np.flatnonzero(np.diff(moving) > 1) + 1)
-            lo, hi = float(np.nanmin(mag)), float(np.nanmax(mag))
-            pad = (hi - lo) * 10 + 1
-            tint = blend(pal.color(QPalette.ColorRole.Base), pal.color(QPalette.ColorRole.Accent), 0.18)
-            moves = pg.BarGraphItem(x0=[t[r[0]] for r in runs], x1=[t[min(r[-1] + 1, len(t) - 1)] for r in runs],
-                                    y0=lo - pad, y1=hi + pad, brush=tint, pen=pg.mkPen(None))
-            moves.setZValue(-19)
-            self.plot.addItem(moves, ignoreBounds=True)
+        lo, hi = float(np.nanmin(mag)), float(np.nanmax(mag))
+        pad = (hi - lo) * 10 + 1
+        for item in plateau_shading(t, mag, plateaus, sm.get_state("tolerance"), pal, lo - pad, hi + pad):
+            self.plot.addItem(item, ignoreBounds=True)
         raw = self.plot.plot(t, mag, pen=pg.mkPen(pal.color(QPalette.ColorRole.PlaceholderText), width=LINE_WIDTH))
         raw.setDownsampling(auto=True, method="peak")
         raw.setClipToView(True)

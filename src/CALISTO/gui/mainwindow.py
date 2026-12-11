@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QLabel, QListWidgetItem, QMessageBox, QSizePolicy
 
 from .pages.data import DataPage
 from .pages.plateaus import PlateausPage
+from .pages.traces import TracesPage
 from .uiloader import load_ui
 from .session import add_session_actions
 
@@ -21,7 +22,7 @@ SECTIONS = [
     ("Prepare", [
         ("data", "Data", "DocumentOpen", None),
         ("plateaus", "Plateaus", "FormatJustifyLeft", None),
-        ("traces", "Traces", "MultimediaPlayer", "plot_traces_button_clicked"),
+        ("traces", "Traces", "MultimediaPlayer", None),
         ("reference", "Reference beads", "SystemSearch", "identify_suitable_reference_beads_button_clicked"),
         ("offsets", "Offsets", "ZoomFitBest", None),
         ("rotation", "Rotation test", "ViewRefresh", None),
@@ -291,6 +292,9 @@ class MainWindow(QObject):
         self.plateaus_page = PlateausPage(self.state_manager, self.undo_stack)
         self.plateaus_page.finished.connect(lambda: self.go_to("traces"))
         self._set_page("plateaus", self.plateaus_page)
+        self.traces_page = TracesPage(self.state_manager, self.undo_stack)
+        self.traces_page.finished.connect(lambda: self.go_to("reference"))
+        self._set_page("traces", self.traces_page)
         for key in STEP_CONTROLS:
             self._set_page(key, self._controls_page(key))
         self.go_to("plateaus")

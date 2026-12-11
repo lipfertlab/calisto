@@ -58,6 +58,56 @@ class OpaqueGridAxis(pg.AxisItem):
         return axis_spec, opaque, text_specs
 
 
+class Envelope:
+    """Min/max pyramid of a long time series, so a redraw costs about one min/max pair per pixel column.
+
+    Level k holds the minimum and maximum of every block of 4**k samples (NaNs ignored). A view that
+    needs bins of `ds` samples (a power of 2) starts from the largest level with 4**k <= ds and merges
+    at most two blocks per bin. Bins are fixed in sample index, so panning does not make them shimmer.
+    The drawn result is the same per-bin max/min envelope pyqtgraph's "peak" downsampling draws.
+    """
+
+    STEP = 4
+
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+        self.levels = []  # (factor, mins, maxs)
+        lo = hi = np.asarray(y, dtype=float)
+        factor = 1
+        while lo.size >= 2 * self.STEP:
+            n = -(-lo.size // self.STEP) * self.STEP
+            lo = np.pad(lo, (0, n - lo.size), constant_values=np.nan).reshape(-1, self.STEP)
+            hi = np.pad(hi, (0, n - hi.size), constant_values=np.nan).reshape(-1, self.STEP)
+            with np.errstate(invalid="ignore"):
+                lo, hi = np.fmin.reduce(lo, axis=1), np.fmax.reduce(hi, axis=1)
+            factor *= self.STEP
+            self.levels.append((factor, lo, hi))
+
+    def view(self, x_lo, x_hi, pixels):
+        """x and y to draw for the time range [x_lo, x_hi] on a plot `pixels` wide."""
+        x, y = self.x, self.y
+        i = max(int(np.searchsorted(x, x_lo)) - 1, 0)
+        j = min(int(np.searchsorted(x, x_hi, side="right")) + 1, x.size)
+        # bins: the largest power of 2 that still gives at least one bin (a min/max pair) per pixel column
+        ds = 1 << max(int(np.floor(np.log2(max((j - i) / max(pixels, 1), 1)))), 0)
+        if ds < 2 or not self.levels:
+            return x[i:j], y[i:j]
+        i, j = i // ds * ds, -(-j // ds) * ds  # whole bins
+        factor, lo, hi = max((lv for lv in self.levels if lv[0] <= ds), key=lambda lv: lv[0],
+                             default=(1, np.asarray(y, dtype=float), np.asarray(y, dtype=float)))
+        r = ds // factor
+        a, b = i // factor, min(j // factor, lo.size)
+        b = a + (b - a) // r * r
+        with np.errstate(invalid="ignore"):
+            lo = np.fmin.reduce(lo[a:b].reshape(-1, r), axis=1)
+            hi = np.fmax.reduce(hi[a:b].reshape(-1, r), axis=1)
+        centre = np.minimum(np.arange(lo.size) * ds + i + ds // 2, x.size - 1)
+        xs = np.repeat(x[centre], 2)
+        ys = np.empty(2 * lo.size)
+        ys[0::2], ys[1::2] = hi, lo
+        return xs, ys
+
+
 class PalettePlot(pg.PlotWidget):
     """A pyqtgraph plot in the palette's colours; recolours itself when light/dark mode changes.
 
@@ -74,10 +124,14 @@ class PalettePlot(pg.PlotWidget):
         for name in ("left", "bottom"):  # opaque grid must lie under the data, as translucent lines seemed to
             self.getPlotItem().getAxis(name).setZValue(-1000)
         self.time_axis = time_axis
+        self.envelopes = {}  # curve -> Envelope, for curves added with add_long_curve
+        self.getViewBox().sigXRangeChanged.connect(self._redraw_long)
+        self.clip_fraction = 0.0  # >0: y range ignores this fraction of extreme points at each end together
+        self.linked = []  # plots sharing this plot's time axis: their y is refitted along with this one
         self.getPlotItem().showGrid(x=True, y=True, alpha=0.15)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._fit_timer = QTimer(self, singleShot=True, interval=40)  # y fit at most every 40 ms while scrolling
-        self._fit_timer.timeout.connect(self.fit_y)
+        self._fit_timer.timeout.connect(self.fit_y_linked)
         self._recolour()
 
     def _recolour(self):
@@ -97,25 +151,60 @@ class PalettePlot(pg.PlotWidget):
             self._recolour()
         super().changeEvent(event)
 
+    def add_long_curve(self, x, y):
+        """Plot a long time series through a min/max pyramid instead of pyqtgraph's downsampling,
+        which rebuilds the envelope from every visible sample on each zoom or pan."""
+        curve = self.plot()
+        self.envelopes[curve] = Envelope(x, y)
+        self._redraw_long()
+        return curve
+
+    def _redraw_long(self, *_):
+        if not getattr(self, "envelopes", None):  # resize and range signals also come during __init__
+            return
+        lo, hi = self.getViewBox().viewRange()[0]
+        pixels = int(self.getViewBox().width()) or 1000
+        for curve, env in self.envelopes.items():
+            if curve.isVisible():
+                curve.setData(*env.view(lo, hi, pixels))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._redraw_long()
+
     def _full_data(self):
         for item in self.getPlotItem().listDataItems():  # bands etc. have no xData: skipped
-            x, y = getattr(item, "xData", None), getattr(item, "yData", None)
-            if x is not None and y is not None and len(x):
-                yield x, y
+            env = self.envelopes.get(item)
+            x, y = (env.x, env.y) if env else (getattr(item, "xData", None), getattr(item, "yData", None))
+            if x is not None and y is not None and len(x) and item.isVisible():
+                yield x, y, item.pos().y()  # curves may be shifted with setPos instead of copying the data
 
     def fit_y(self):
         """Fit y to the full data inside the visible time range (clip-to-view curves report only part of it)."""
         lo, hi = self.getViewBox().viewRange()[0]
-        ys = []
-        for x, y in self._full_data():
+        ys, pooled = [], []
+        for x, y, shift in self._full_data():
             # time series are sorted in time: slice instead of masking millions of points on every scroll
             i, j = np.searchsorted(x, lo), np.searchsorted(x, hi, side="right")
             inside = y[i:j]
+            if self.clip_fraction:
+                # shortcut: quantiles from at most ~20k evenly spaced points per curve, enough for an axis range
+                inside = inside[::max(1, inside.size // 20_000)]
+                pooled.append(inside[np.isfinite(inside)] + shift)
+                continue
             inside = inside[np.isfinite(inside)]
             if inside.size:
-                ys += [inside.min(), inside.max()]
+                ys += [inside.min() + shift, inside.max() + shift]
+        if pooled:
+            pooled = np.concatenate(pooled)
+            if pooled.size:
+                ys = list(np.quantile(pooled, [self.clip_fraction / 2, 1 - self.clip_fraction / 2]))
         if ys:
             self.getViewBox().setYRange(min(ys), max(ys))
+
+    def fit_y_linked(self):
+        for plot in [self, *self.linked]:
+            plot.fit_y()
 
     def fit_all(self):
         vb = self.getViewBox()
@@ -123,10 +212,10 @@ class PalettePlot(pg.PlotWidget):
             vb.enableAutoRange(x=True, y=True)
             vb.autoRange()
             return
-        xs = [v for x, _ in self._full_data() for v in (np.nanmin(x), np.nanmax(x))]
+        xs = [v for plot in [self, *self.linked] for x, _, _ in plot._full_data() for v in (np.nanmin(x), np.nanmax(x))]
         if xs:
             vb.setXRange(min(xs), max(xs))
-            self.fit_y()
+            self.fit_y_linked()
 
     def wheelEvent(self, event):
         vb = self.getViewBox()
@@ -162,7 +251,7 @@ class PalettePlot(pg.PlotWidget):
             vb.disableAutoRange()
             vb.setXRange(lo + step, hi + step, padding=0)
             if self.time_axis:
-                self.fit_y()
+                self.fit_y_linked()
         elif event.key() == Qt.Key.Key_Home:
             self.fit_all()
         else:
@@ -170,12 +259,23 @@ class PalettePlot(pg.PlotWidget):
 
 
 class PlotPanel(QWidget):
-    """A PalettePlot with a permanent Fit All button and a rectangle-zoom tool above it."""
+    """PalettePlots with a permanent Fit All button and a rectangle-zoom tool above them.
 
-    def __init__(self, time_axis=True, parent=None):
+    With count > 1 the plots are stacked and share the time axis (zoom one, all follow); only the
+    bottom plot shows time values. `stretch` gives the relative heights.
+    """
+
+    def __init__(self, time_axis=True, parent=None, count=1, stretch=None):
         super().__init__(parent)
-        self.plot = PalettePlot(time_axis)
-        bar = QHBoxLayout()
+        self.plots = [PalettePlot(time_axis) for _ in range(count)]
+        self.plot = self.plots[0]
+        for plot in self.plots:
+            plot.linked = [p for p in self.plots if p is not plot]
+            if plot is not self.plot:
+                plot.setXLink(self.plot.getViewBox())
+        for plot in self.plots[:-1]:
+            plot.getPlotItem().getAxis("bottom").setStyle(showValues=False)
+        self.bar = bar = QHBoxLayout()  # pages may put plot controls at its left end
         bar.setContentsMargins(0, 0, 0, 0)
         bar.addStretch(1)
         self.fit_button = self._tool(QIcon.ThemeIcon.ZoomFitBest, "Fit All",
@@ -189,7 +289,8 @@ class PlotPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(bar)
-        layout.addWidget(self.plot, 1)
+        for plot, factor in zip(self.plots, stretch or [1] * count):
+            layout.addWidget(plot, factor)
 
     def _tool(self, icon, text, tip, slot):
         button = QToolButton(self)
@@ -203,5 +304,6 @@ class PlotPanel(QWidget):
         return button
 
     def _rect_mode(self, on):
-        vb = self.plot.getViewBox()
-        vb.setMouseMode(vb.RectMode if on else vb.PanMode)
+        for plot in self.plots:
+            vb = plot.getViewBox()
+            vb.setMouseMode(vb.RectMode if on else vb.PanMode)
