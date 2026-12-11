@@ -121,6 +121,8 @@ class StateManager(QObject):
     def set_state(self, key, value):
         if key in {"bead_pos", "plateaus", "mag_pos"}:
             self._measurement_source_revision = getattr(self, "_measurement_source_revision", 0) + 1
+        if key in {"bead_pos", "mag_pos"}:  # raw data, as opposed to the plateaus cut from it
+            self._measurement_data_revision = getattr(self, "_measurement_data_revision", 0) + 1
         self._state[key] = value
         self._state["last_modified"] = key
         self.stateChanged.emit(self._state)

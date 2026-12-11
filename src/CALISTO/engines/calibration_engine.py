@@ -70,8 +70,29 @@ def prepare_multibeadmeasurement(state_manager):
     else:
         allBeads = np.arange(bead_pos.shape[1])
         refbeads = allBeads[refmask]
+        # plateaus edited by hand: keep the fits of every plateau whose samples did not change
+        same_inputs = (measurements is not None and previous is not None and len(previous) > 6
+                       and previous[6] == getattr(state_manager, "_measurement_data_revision", 0)
+                       and previous[0][0] is bead_pos and previous[0][2] is zmag_pos
+                       and np.array_equal(previous[1], types) and np.array_equal(previous[2], offsets)
+                       and previous[4] == options and len(previous[0][1]) == len(measurements)
+                       and np.array_equal(previous[3][refmask], include[refmask]))
+        samples = lambda pl: np.arange(bead_pos.shape[0])[pl]  # plateaus are index arrays or slices
+        key = lambda pl: (int(samples(pl)[0]), int(samples(pl)[-1]), len(samples(pl)))
+        kept = {key(pl): m for pl, m in zip(previous[0][1], measurements)} if same_inputs else {}
         measurements = []
         for pid, pl in enumerate(plateaus):
+            m = kept.get(key(pl))
+            if m is not None:
+                for bid in allBeads:
+                    m[bid].good = bool(include[bid, pid])
+                m.extension.clear()
+                m.force.clear()
+                m.kappa.clear()
+                m.gamma.clear()
+                m.revision = getattr(m, "revision", 0) + 1
+                measurements.append(m)
+                continue
             # Advanced indexing owns only this plateau, leaving raw data untouched.
             traces = bead_pos[pl].transpose(1, 2, 0)
             if np.shares_memory(traces, bead_pos):
@@ -87,7 +108,8 @@ def prepare_multibeadmeasurement(state_manager):
             m.revision = 0
             measurements.append(m)
         state_manager.set_state("measurements", measurements)
-    state_manager._measurement_inputs = (sources, types, offsets, include.copy(), options, source_revision)
+    state_manager._measurement_inputs = (sources, types, offsets, include.copy(), options, source_revision,
+                                         getattr(state_manager, "_measurement_data_revision", 0))
     if state_manager.get_state("measurements_outdated", True):
         state_manager.set_state("measurements_outdated", False)
     return measurements

@@ -3,12 +3,14 @@
 """Main window: workflow sidebar, one page per step, status bar with the analysis inputs."""
 from importlib.metadata import PackageNotFoundError, version
 
-from PySide6.QtCore import QEvent, QLocale, QObject, QSize, Qt, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QFont, QIcon, QKeySequence, QPalette
+from PySide6.QtCore import QEvent, QLocale, QObject, QSettings, QSize, Qt, QUrl
+from PySide6.QtGui import (QAction, QActionGroup, QDesktopServices, QFont, QGuiApplication, QIcon, QKeySequence,
+                           QPalette, QUndoStack)
 from PySide6.QtWidgets import (QLabel, QListWidgetItem, QMessageBox, QSizePolicy, QStyle,
                                QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from .pages.data import DataPage
+from .pages.plateaus import PlateausPage
 from .uiloader import load_ui
 from .session import add_session_actions
 
@@ -18,7 +20,7 @@ USER_GUIDE_URL = "https://github.com/lipfertlab/calisto/blob/main/CALISTO_USER_G
 SECTIONS = [
     ("Prepare", [
         ("data", "Data", "DocumentOpen", None),
-        ("plateaus", "Plateaus", "FormatJustifyLeft", "plot_magnet_button_clicked"),
+        ("plateaus", "Plateaus", "FormatJustifyLeft", None),
         ("traces", "Traces", "MultimediaPlayer", "plot_traces_button_clicked"),
         ("reference", "Reference beads", "SystemSearch", "identify_suitable_reference_beads_button_clicked"),
         ("offsets", "Offsets", "ZoomFitBest", None),
@@ -137,6 +139,12 @@ class MainWindow(QObject):
         w.actionQuit.triggered.connect(w.close)
         w.actionUserGuide.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(USER_GUIDE_URL)))
         w.actionAbout.triggered.connect(self._about)
+        self._setup_appearance()
+        self.undo_stack = QUndoStack(self)
+        for action, key in ((self.undo_stack.createUndoAction(w, "Undo"), QKeySequence.StandardKey.Undo),
+                            (self.undo_stack.createRedoAction(w, "Redo"), QKeySequence.StandardKey.Redo)):
+            action.setShortcut(key)
+            w.menuEdit.addAction(action)
 
         self.data_page = DataPage(state_manager)
         self.data_page.ready.connect(self._data_ready)
@@ -183,6 +191,27 @@ class MainWindow(QObject):
         lst = self.window.stepList
         for key, row in self.rows.items():
             lst.item(row).setData(BADGE_ROLE, step_badge(key, state))
+
+    def _setup_appearance(self):
+        """View ▸ Appearance: follow the system, or force light or dark; remembered between sessions."""
+        w = self.window
+        schemes = {w.actionAppearanceSystem: Qt.ColorScheme.Unknown, w.actionAppearanceLight: Qt.ColorScheme.Light,
+                   w.actionAppearanceDark: Qt.ColorScheme.Dark}
+        group = QActionGroup(w)
+        for action in schemes:
+            group.addAction(action)
+        settings = QSettings("CALISTO", "CALISTO")
+        saved = settings.value("appearance", "Unknown")
+        for action, scheme in schemes.items():
+            action.setChecked(scheme.name == saved)
+            action.triggered.connect(lambda _=False, s=scheme: self._set_appearance(s))
+        self._set_appearance(getattr(Qt.ColorScheme, saved, Qt.ColorScheme.Unknown), save=False)
+
+    @staticmethod
+    def _set_appearance(scheme, save=True):
+        QGuiApplication.styleHints().setColorScheme(scheme)
+        if save:
+            QSettings("CALISTO", "CALISTO").setValue("appearance", scheme.name)
 
     # pages -----------------------------------------------------------------
     def _placeholder(self, key):
@@ -258,6 +287,10 @@ class MainWindow(QObject):
             self.hub.close()
         self.hub = FCWindow(self.state_manager)
         self._set_page("hub", self.hub)
+        self.undo_stack.clear()  # edits of earlier data cannot be undone onto new data
+        self.plateaus_page = PlateausPage(self.state_manager, self.undo_stack)
+        self.plateaus_page.finished.connect(lambda: self.go_to("traces"))
+        self._set_page("plateaus", self.plateaus_page)
         for key in STEP_CONTROLS:
             self._set_page(key, self._controls_page(key))
         self.go_to("plateaus")

@@ -7,7 +7,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QLocale, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPalette
-from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QHeaderView, QMessageBox, QScrollArea,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QHeaderView, QMessageBox,
                                QTableWidgetItem, QWidget)
 
 from ...engines import landing_engine as engine
@@ -15,9 +15,9 @@ from ...engines.bead_survey import NOTE_STUCK, NOTE_TRASH, WINDOW_S, BeadSurvey,
 from ..richheader import RichHeaderView
 from ..uiloader import load_ui, secondary, style_header
 from ..worker import WorkerManager
+from ..plotstyle import LINE_WIDTH
+from .common import PlotPanel, build_panes
 
-INSPECTOR_WIDTH = 320  # wide enough for the longest label + spin box; matches the other pages
-CANVAS_MARGIN = 20     # HIG window margin; the canvas is the page's main surface
 
 REQUIRED = {  # state key: what the user is told when it is missing
     "config_setup": "a setup",
@@ -45,19 +45,6 @@ SURVEY_COLUMNS = [
 ]
 
 
-def plot_widget():
-    """A pyqtgraph plot in the palette's colours (follows light and dark mode)."""
-    pal = QPalette()
-    w = pg.PlotWidget(background=pal.color(QPalette.ColorRole.Base))
-    text = pal.color(QPalette.ColorRole.Text)
-    for name in ("left", "bottom"):
-        axis = w.getPlotItem().getAxis(name)
-        axis.setPen(pal.color(QPalette.ColorRole.Mid))
-        axis.setTextPen(text)
-    w.getPlotItem().showGrid(x=True, y=True, alpha=0.15)
-    return w
-
-
 class DataPage(QWidget):
     ready = Signal()  # data verified and bead table prepared
 
@@ -72,20 +59,7 @@ class DataPage(QWidget):
         self.setAcceptDrops(True)
         self._paths = {}  # role: path of the loaded file, reloaded when the setup (units) changes
 
-        self.canvas = load_ui("data_canvas")
-        self.canvas.layout().setContentsMargins(*[CANVAS_MARGIN] * 4)
-        self.ui = load_ui("data_inspector")
-        self.inspector = QScrollArea()
-        self.inspector.setWidget(self.ui)
-        self.inspector.setWidgetResizable(True)
-        self.inspector.setFrameShape(QScrollArea.Shape.NoFrame)
-        self.inspector.setFixedWidth(INSPECTOR_WIDTH)
-        self.inspector.setBackgroundRole(QPalette.ColorRole.Window)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(0)
-        row.addWidget(self.canvas, 1)
-        row.addWidget(self.inspector)
+        self.canvas, self.ui, self.inspector = build_panes(self, "data_canvas", "data_inspector")
 
         c, ui = self.canvas, self.ui
         form = ui.measurementForm
@@ -104,11 +78,12 @@ class DataPage(QWidget):
         font.setPointSizeF(font.pointSizeF() * 1.25)
         c.emptyTitle.setFont(font)
         c.emptyIcon.setPixmap(QIcon.fromTheme(QIcon.ThemeIcon.DocumentOpen).pixmap(QSize(48, 48)))
-        self.magnet_plot = plot_widget()
+        panel = PlotPanel()
+        self.magnet_plot = panel.plot
         self.magnet_plot.setLabel("left", "Magnet position", units="mm")
         self.magnet_plot.setLabel("bottom", "Time", units="s")
         self.magnet_plot.getPlotItem().getAxis("bottom").enableAutoSIPrefix(False)
-        c.magnetPlotLayout.addWidget(self.magnet_plot)
+        c.magnetPlotLayout.addWidget(panel)
         c.previewLayout.setStretchFactor(c.magnetPlotHolder, 2)
         c.previewLayout.setStretchFactor(c.beadTable, 3)
         table = c.beadTable
@@ -273,6 +248,11 @@ class DataPage(QWidget):
             self.ui.axisNote.setText(f"Default of setup {setup}")
             self.ui.axisNote.show()
 
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.PaletteChange and getattr(self, "_magnet_curve", None) is not None:
+            self._magnet_curve.setPen(pg.mkPen(QPalette().color(QPalette.ColorRole.Accent), width=LINE_WIDTH))
+        super().changeEvent(event)
+
     def eventFilter(self, obj, event):
         """A spin box still at 'Not set' clears when it gets focus, so typing starts empty."""
         if event.type() == QEvent.Type.FocusIn:
@@ -305,8 +285,9 @@ class DataPage(QWidget):
         if mag is not None:
             t = state.get("mag_time")
             t = np.arange(len(mag)) / state["fsample"] if t is None and state.get("fsample") else t
-            curve = self.magnet_plot.plot(t if t is not None else np.arange(len(mag)), mag,
-                                          pen=pg.mkPen(QPalette().color(QPalette.ColorRole.Accent), width=1.5))
+            curve = self._magnet_curve = self.magnet_plot.plot(
+                t if t is not None else np.arange(len(mag)), mag,
+                pen=pg.mkPen(QPalette().color(QPalette.ColorRole.Accent), width=LINE_WIDTH))
             curve.setDownsampling(auto=True, method="peak")
             curve.setClipToView(True)
         c.beadTable.setRowCount(0)

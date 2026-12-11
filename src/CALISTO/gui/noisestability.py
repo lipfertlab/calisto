@@ -16,6 +16,9 @@ from PySide6.QtCore import Qt
 import pyqtgraph as pyg
 import numpy as np
 
+from .pages.common import PalettePlot
+from .plotstyle import EMPHASIS_WIDTH, LINE_WIDTH
+from PySide6.QtGui import QPalette
 from ..engines.engine import BeadType
 from ..engines import noisestability_engine as engine
 from .worker import WorkerManager
@@ -64,7 +67,7 @@ class NoiseStabilityWindow(QWidget):
 
     def create_plotter(self, axis):
         axlabel = ["X", "Y", "Z"]
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=True)
         plotter.setLabel("bottom", "Time (s)")
         plotter.setLabel("left", axlabel[axis] + " Position (nm)")
         plotter.showGrid(x=True, y=True)
@@ -185,7 +188,7 @@ class NoiseStabilityWindow(QWidget):
 
         self.plotter.clear()
         self.plotter.addLegend(labelTextSize="12pt").clear()
-        self.plotter.plot(time, trace, pen=pyg.mkPen("k"), name=self.cell_summary(rid, pid))
+        self.plotter.plot(time, trace, pen=pyg.mkPen(QPalette().color(QPalette.ColorRole.Text), width=LINE_WIDTH), name=self.cell_summary(rid, pid))
         self.plotter.setRange(xRange=[time[0], time[-1]], yRange=[trace.min(), trace.max()])
 
     def _stability(self):

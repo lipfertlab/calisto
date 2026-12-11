@@ -32,6 +32,8 @@ from scipy.stats import kstest
 import sys
 
 
+from .pages.common import PalettePlot
+from .plotstyle import EMPHASIS_WIDTH, LINE_WIDTH
 from ..engines.engine import BeadType
 
 from ..engines import calibration_engine as engine
@@ -127,7 +129,7 @@ class MasterCurvePlotterWindow(QWidget):
         print(traceback)
 
     def create_fcplotter(self):
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=False)
         plotter.setLabel("bottom", "Magnet Position (mm)")
         plotter.setLabel("left", "Force (pN)")
         plotter.showGrid(x=True, y=True)
@@ -302,14 +304,14 @@ class MasterCurvePlotterWindow(QWidget):
                 top=fullforces[method][valid, 1],
                 bottom=fullforces[method][valid, 1],
                 beam=0.1,
-                pen=pyg.mkPen(color=colors[method], width=5),
+                pen=pyg.mkPen(color=colors[method], width=EMPHASIS_WIDTH),
             )
             self.fcplotter.plot(
                 fullmagpos[valid],
                 fullforces[method][valid, 0],
                 symbol="o",
                 pen=None,
-                symbolPen=pyg.mkPen(color=colors[method], width=1),
+                symbolPen=pyg.mkPen(color=colors[method], width=LINE_WIDTH),
                 symbolBrush=pyg.mkBrush(color=colors[method]),
                 name=method,
             )
@@ -403,7 +405,7 @@ class MasterCurvePlotterWindow(QWidget):
                 self.fcplotter.plot(
                     fitmagpos,
                     fitforces,
-                    pen=pyg.mkPen(color=colors[method], width=5),
+                    pen=pyg.mkPen(color=colors[method], width=EMPHASIS_WIDTH),
                     name=f"{method} fit",
                 )
 

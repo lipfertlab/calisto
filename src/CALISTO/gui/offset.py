@@ -27,6 +27,9 @@ from itertools import cycle
 import sys
 
 
+from .pages.common import PalettePlot
+from PySide6.QtGui import QPalette
+from .plotstyle import EMPHASIS_WIDTH, LINE_WIDTH
 from ..engines.engine import BeadType
 
 from ..engines import offset_engine as engine
@@ -123,7 +126,7 @@ class OffsetPlotterWindow(QWidget):
         event.accept()
 
     def create_plotter(self):
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=True)
         plotter.setLabel("bottom", "Time (s)")
         plotter.setLabel("left", "Z Position (nm)")
         plotter.showGrid(x=True, y=True)
@@ -208,7 +211,7 @@ class OffsetPlotterWindow(QWidget):
         traces = self.state_manager.get_state("offset_traces")
         self.plotter.clear()
         plt = self.plotter.plot(
-            time, traces[:, id], pen=pyg.mkPen((0, 0, 0), width=3), autoDownsample=True
+            time, traces[:, id], pen=pyg.mkPen(QPalette().color(QPalette.ColorRole.Text), width=LINE_WIDTH), autoDownsample=True
         )
         plt.setDownsampling(auto=True, ds=True)
         self.zrange = self.plotter.getAxis("left").range
@@ -247,7 +250,7 @@ class OffsetPlotterWindow(QWidget):
             if hasattr(self, "manualline"):
                 self.plotter.removeItem(self.manualline)
             self.manualline = self.plotter.addLine(
-                y=offset, pen=pyg.mkPen("r", width=5), name="offset"
+                y=offset, pen=pyg.mkPen("r", width=EMPHASIS_WIDTH), name="offset"
             )
             self.manualline.setZValue(10)
         else:
@@ -292,7 +295,7 @@ class OffsetPlotterWindow(QWidget):
             if hasattr(self, "manualline"):
                 self.plotter.removeItem(self.manualline)
             self.manualline = self.plotter.addLine(
-                y=offset, pen=pyg.mkPen("r", width=5), name="offset"
+                y=offset, pen=pyg.mkPen("r", width=EMPHASIS_WIDTH), name="offset"
             )
             return
 
@@ -319,7 +322,7 @@ class OffsetPlotterWindow(QWidget):
         if hasattr(self, "manualline"):
             self.plotter.removeItem(self.manualline)
         self.manualline = self.plotter.addLine(
-            y=offset, pen=pyg.mkPen("r", width=5), name="offset"
+            y=offset, pen=pyg.mkPen("r", width=EMPHASIS_WIDTH), name="offset"
         )
         self.manualline.setZValue(10)
         self.set_slider_value(offset)

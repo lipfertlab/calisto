@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>PlateausInspector</class>
+ <widget class="QWidget" name="PlateausInspector">
+  <property name="accessibleName">
+   <string>Plateau settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="inspectorLayout">
+   <item>
+    <widget class="QGroupBox" name="detectionGroup">
+     <property name="title">
+      <string>Detection</string>
+     </property>
+     <property name="flat">
+      <bool>true</bool>
+     </property>
+     <layout class="QFormLayout" name="detectionForm">
+      <item row="0" column="0">
+       <widget class="QLabel" name="toleranceLabel">
+        <property name="text">
+         <string>&amp;Tolerance (µm)</string>
+        </property>
+        <property name="buddy">
+         <cstring>toleranceSpin</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QDoubleSpinBox" name="toleranceSpin">
+        <property name="accessibleName">
+         <string>Tolerance in micrometres</string>
+        </property>
+        <property name="decimals">
+         <number>2</number>
+        </property>
+        <property name="minimum">
+         <double>0.010000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>1000.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.050000000000000</double>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QLabel" name="toleranceNote">
+        <property name="text">
+         <string>Readings that change by less than this count as one plateau.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="minLengthLabel">
+        <property name="text">
+         <string>&amp;Minimum length (s)</string>
+        </property>
+        <property name="buddy">
+         <cstring>minLengthSpin</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QDoubleSpinBox" name="minLengthSpin">
+        <property name="accessibleName">
+         <string>Minimum plateau length in seconds</string>
+        </property>
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="minimum">
+         <double>0.100000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>100000.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>5.000000000000000</double>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QLabel" name="minLengthNote">
+        <property name="text">
+         <string>Shorter plateaus are ignored.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="editGroup">
+     <property name="title">
+      <string>Edit</string>
+     </property>
+     <property name="flat">
+      <bool>true</bool>
+     </property>
+     <layout class="QVBoxLayout" name="editLayout">
+      <item>
+       <widget class="QLabel" name="editNote">
+        <property name="text">
+         <string>Click a plateau to select it. Drag its edges in the plot to adjust them.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="editButtons">
+        <item>
+         <widget class="QToolButton" name="splitButton"/>
+        </item>
+        <item>
+         <widget class="QToolButton" name="removeButton"/>
+        </item>
+        <item>
+         <spacer name="editButtonsSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+         </spacer>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <spacer name="inspectorSpacer">
+     <property name="orientation">
+      <enum>Qt::Orientation::Vertical</enum>
+     </property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QLabel" name="statusLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="continueButton">
+     <property name="text">
+      <string>Continue</string>
+     </property>
+     <property name="toolTip">
+      <string>Go to Traces</string>
+     </property>
+     <property name="default">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>toleranceSpin</tabstop>
+  <tabstop>minLengthSpin</tabstop>
+  <tabstop>splitButton</tabstop>
+  <tabstop>removeButton</tabstop>
+  <tabstop>continueButton</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

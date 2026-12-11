@@ -5,7 +5,9 @@ import pyqtgraph as pyg
 from .engine import BeadType
 
 from .traceplotter_engine import cmap64
-pens = [pyg.mkPen(color=c, width=5) for c in cmap64]
+from ..gui.plotstyle import EMPHASIS_WIDTH, LINE_WIDTH  # noqa: E402
+
+pens = [pyg.mkPen(color=c, width=EMPHASIS_WIDTH) for c in cmap64]
 
 
 def consecutive(data, stepsize=1):

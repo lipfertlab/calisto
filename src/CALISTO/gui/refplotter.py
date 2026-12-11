@@ -23,6 +23,8 @@ from pathlib import Path
 import sys
 
 
+from .pages.common import PalettePlot
+from .plotstyle import EMPHASIS_WIDTH, LINE_WIDTH
 from ..engines.engine import BeadType
 
 from ..engines import refplotter_engine as engine
@@ -85,7 +87,7 @@ class RefPlotterWindow(QWidget):
         # self.zplotter.getViewBox().sigRangeChanged.connect(self.update_plot_ranges)
 
     def create_xplotter(self):
-        xplotter = pyg.PlotWidget()
+        xplotter = PalettePlot(time_axis=True)
         xplotter.setLabel("bottom", "Time (s)")
         xplotter.setLabel("left", "X Position (nm)")
         xplotter.showGrid(x=True, y=True)
@@ -93,7 +95,7 @@ class RefPlotterWindow(QWidget):
         return xplotter
 
     def create_yplotter(self):
-        yplotter = pyg.PlotWidget()
+        yplotter = PalettePlot(time_axis=True)
         yplotter.setLabel("bottom", "Time (s)")
         yplotter.setLabel("left", "Y Position (nm)")
         yplotter.showGrid(x=True, y=True)
@@ -101,7 +103,7 @@ class RefPlotterWindow(QWidget):
         return yplotter
 
     def create_zplotter(self):
-        zplotter = pyg.PlotWidget()
+        zplotter = PalettePlot(time_axis=True)
         zplotter.setLabel("bottom", "Time (s)")
         zplotter.setLabel("left", "Z Position (nm)")
         zplotter.showGrid(x=True, y=True)

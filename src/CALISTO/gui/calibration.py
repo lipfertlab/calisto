@@ -20,6 +20,8 @@ from itertools import cycle
 import sys
 
 
+from .pages.common import PalettePlot
+from .plotstyle import EMPHASIS_WIDTH, LINE_WIDTH
 from ..engines.engine import BeadType, TestResult
 
 from ..engines import calibration_engine as engine
@@ -65,7 +67,7 @@ class CalibrationPlotterWindow(QWidget):
         self._prepare_measurements()
 
     def create_fcplotter(self):
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=False)
         plotter.setLabel("bottom", "Magnet Position (mm)")
         plotter.setLabel("left", "Force (pN)")
         plotter.showGrid(x=True, y=True)
@@ -74,7 +76,7 @@ class CalibrationPlotterWindow(QWidget):
         return plotter
 
     def create_wlcplotter(self):
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=False)
         plotter.setLabel("bottom", "Extension (nm)")
         plotter.setLabel("left", "Force (pN)")
         plotter.showGrid(x=True, y=True)
@@ -318,14 +320,14 @@ class CalibrationPlotterWindow(QWidget):
                 top=forces[:, 1],
                 bottom=forces[:, 1],
                 beam=0.1,
-                pen=pyg.mkPen(color=colors[method], width=5),
+                pen=pyg.mkPen(color=colors[method], width=EMPHASIS_WIDTH),
             )
             self.fcplotter.plot(
                 fullmagpos,
                 forces[:, 0],
                 symbol="o",
                 pen=None,
-                symbolPen=pyg.mkPen(color=colors[method], width=1),
+                symbolPen=pyg.mkPen(color=colors[method], width=LINE_WIDTH),
                 symbolBrush=pyg.mkBrush(color=colors[method]),
                 name=method,
             )
@@ -337,7 +339,7 @@ class CalibrationPlotterWindow(QWidget):
                 self.fcplotter.plot(
                     dexp["x"],
                     dexp["y"],
-                    pen=pyg.mkPen(color=colors[method], width=2),
+                    pen=pyg.mkPen(color=colors[method], width=LINE_WIDTH),
                     name=f"{method} fit: F<sub>max</sub>={dexp['fmax']} pN,\n     l<sub>1</sub>={dexp['l1']} mm\n     l<sub>2</sub>={dexp['l2']} mm",
                 )
 
@@ -347,7 +349,7 @@ class CalibrationPlotterWindow(QWidget):
                 forces[:, 0],
                 symbol="o",
                 pen=None,
-                symbolPen=pyg.mkPen(color=colors[method], width=1),
+                symbolPen=pyg.mkPen(color=colors[method], width=LINE_WIDTH),
                 symbolBrush=pyg.mkBrush(color=colors[method]),
                 name=method,
             )
@@ -357,7 +359,7 @@ class CalibrationPlotterWindow(QWidget):
                 top=forces[:, 1],
                 bottom=forces[:, 1],
                 beam=0.1,
-                pen=pyg.mkPen(color=colors[method], width=5),
+                pen=pyg.mkPen(color=colors[method], width=EMPHASIS_WIDTH),
             )
             self.wlcplotter.addItem(errorbar2)
 
@@ -367,7 +369,7 @@ class CalibrationPlotterWindow(QWidget):
                 self.wlcplotter.plot(
                     wlc["x"],
                     wlc["y"],
-                    pen=pyg.mkPen(color=colors[method], width=2),
+                    pen=pyg.mkPen(color=colors[method], width=LINE_WIDTH),
                     name=f"{method} fit: L<sub>p</sub>={wlc['Lp']} nm, L<sub>c</sub>={wlc['Lc']} nm",
                 )
 

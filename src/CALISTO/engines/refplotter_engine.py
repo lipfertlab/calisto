@@ -4,7 +4,9 @@ import pyqtgraph as pyg
 from .engine import BeadType, TestResult
 
 from .traceplotter_engine import cmap64
-pens = [pyg.mkPen(color=c, width=1) for c in cmap64]
+from ..gui.plotstyle import EMPHASIS_WIDTH, LINE_WIDTH
+
+pens = [pyg.mkPen(color=c, width=LINE_WIDTH) for c in cmap64]
 
 
 def table_cell_changed(row, column, status_manager, table, beadids, agent="user"):

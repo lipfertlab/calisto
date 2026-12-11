@@ -70,12 +70,26 @@
     </property>
     <addaction name="actionQuit"/>
    </widget>
+   <widget class="QMenu" name="menuEdit">
+    <property name="title">
+     <string>&amp;Edit</string>
+    </property>
+   </widget>
    <widget class="QMenu" name="menuView">
     <property name="title">
      <string>&amp;View</string>
     </property>
+    <widget class="QMenu" name="menuAppearance">
+     <property name="title">
+      <string>&amp;Appearance</string>
+     </property>
+     <addaction name="actionAppearanceSystem"/>
+     <addaction name="actionAppearanceLight"/>
+     <addaction name="actionAppearanceDark"/>
+    </widget>
     <addaction name="actionToggleSidebar"/>
     <addaction name="actionToggleInspector"/>
+    <addaction name="menuAppearance"/>
     <addaction name="separator"/>
    </widget>
    <widget class="QMenu" name="menuHelp">
@@ -86,6 +100,7 @@
     <addaction name="actionAbout"/>
    </widget>
    <addaction name="menuFile"/>
+   <addaction name="menuEdit"/>
    <addaction name="menuView"/>
    <addaction name="menuHelp"/>
   </widget>
@@ -145,6 +160,30 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Alt+I</string>
+   </property>
+  </action>
+  <action name="actionAppearanceSystem">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Use &amp;System Setting</string>
+   </property>
+  </action>
+  <action name="actionAppearanceLight">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Light</string>
+   </property>
+  </action>
+  <action name="actionAppearanceDark">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Dark</string>
    </property>
   </action>
   <action name="actionUserGuide">

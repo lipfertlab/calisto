@@ -23,6 +23,9 @@ from itertools import cycle
 import sys
 
 
+from .pages.common import PalettePlot
+from PySide6.QtGui import QPalette
+from .plotstyle import EMPHASIS_WIDTH, LINE_WIDTH
 from ..engines.engine import BeadType, TestResult, TetherType  # AttachmentType
 
 from ..engines import rotation_engine as engine
@@ -87,7 +90,7 @@ class RotationPlotterWindow(QWidget):
         )
 
     def create_mag_pos_plotter(self):
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=True)
         plotter.setLabel("left", "Magnet Position (mm)")
         plotter.setLabel("bottom", "Time (s)")
         plotter.showGrid(x=True, y=True)
@@ -95,12 +98,12 @@ class RotationPlotterWindow(QWidget):
 
         mag_time = self.state_manager.get_state("rot_mag_time")
         mag_pos = self.state_manager.get_state("rot_mag_pos")
-        plotter.plot(mag_time, mag_pos, pen=pyg.mkPen(color="b", width=3))
+        plotter.plot(mag_time, mag_pos, pen=pyg.mkPen(color=QPalette().color(QPalette.ColorRole.Accent), width=LINE_WIDTH))
 
         return plotter
 
     def create_mag_rot_plotter(self):
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=True)
         plotter.setLabel("bottom", "Time (s)")
         plotter.setLabel("left", "Rotation (turns)")
         plotter.showGrid(x=True, y=True)
@@ -108,12 +111,12 @@ class RotationPlotterWindow(QWidget):
 
         mag_rot = self.state_manager.get_state("rot_mag_rot")
         mag_time = self.state_manager.get_state("rot_mag_time")
-        plotter.plot(mag_time, mag_rot, pen=pyg.mkPen(color="b", width=3))
+        plotter.plot(mag_time, mag_rot, pen=pyg.mkPen(color=QPalette().color(QPalette.ColorRole.Accent), width=LINE_WIDTH))
 
         return plotter
 
     def create_bead_z_plotter(self):
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=True)
         plotter.setLabel("bottom", "Time (s)")
         plotter.setLabel("left", "Z Position (nm)")
         plotter.showGrid(x=True, y=True)
@@ -122,7 +125,7 @@ class RotationPlotterWindow(QWidget):
         return plotter
 
     def create_bead_xy_plotter(self):
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=True)
         plotter.setLabel("bottom", "X Position (nm)")
         plotter.setLabel("left", "Y Position (nm)")
         plotter.showGrid(x=True, y=True)
@@ -235,7 +238,7 @@ class RotationPlotterWindow(QWidget):
         bead_time = self.state_manager.get_state("rot_time")
         bead = bead_data[:, id, :]
         self.beadzplotter.clear()
-        self.beadzplotter.plot(bead_time, bead[:, 2], pen=pyg.mkPen(color="b", width=3))
+        self.beadzplotter.plot(bead_time, bead[:, 2], pen=pyg.mkPen(color=QPalette().color(QPalette.ColorRole.Accent), width=LINE_WIDTH))
         self.beadxyplotter.clear()
 
         self.update_xyplot_time_range()
