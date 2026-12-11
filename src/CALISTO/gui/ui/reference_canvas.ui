@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ReferenceCanvas</class>
+ <widget class="QWidget" name="ReferenceCanvas">
+  <layout class="QVBoxLayout" name="canvasLayout">
+   <item>
+    <widget class="QLabel" name="titleLabel">
+     <property name="text">
+      <string>Reference beads</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="subtitleLabel">
+     <property name="text">
+      <string>Each bead's drift relative to the other reference beads</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="centreNote">
+     <property name="text">
+      <string>Top: Allan deviation of each bead minus the median of the used reference beads. A bead above the dashed line at any averaging time, up to the longest plateau, is suggested for exclusion. The thick line is the averaged reference that is subtracted. Bottom: position against time; crosses mark masked glitches.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="driftHolder" native="true">
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>220</height>
+      </size>
+     </property>
+     <property name="accessibleName">
+      <string>Allan deviation of each reference bead against averaging time</string>
+     </property>
+     <layout class="QVBoxLayout" name="driftLayout">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="traceHolder" native="true">
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>180</height>
+      </size>
+     </property>
+     <property name="accessibleName">
+      <string>Reference bead positions against time</string>
+     </property>
+     <layout class="QVBoxLayout" name="traceLayout">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

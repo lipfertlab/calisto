@@ -11,12 +11,18 @@ class RichHeaderView(QHeaderView):
 
     def __init__(self, parent=None):
         super().__init__(Qt.Orientation.Horizontal, parent)
+        self._docs = {}  # (html, font) -> laid-out document; resize-to-contents asks for sizes on every cell change
 
     def _document(self, index):
-        doc = QTextDocument()
-        doc.setDefaultFont(self.font())
-        doc.setHtml(str(self.model().headerData(index, self.orientation(), Qt.ItemDataRole.DisplayRole) or ""))
-        doc.setDocumentMargin(0)
+        html = str(self.model().headerData(index, self.orientation(), Qt.ItemDataRole.DisplayRole) or "")
+        key = (html, self.font().key())
+        doc = self._docs.get(key)
+        if doc is None:
+            doc = QTextDocument()
+            doc.setDefaultFont(self.font())
+            doc.setHtml(html)
+            doc.setDocumentMargin(0)
+            self._docs[key] = doc
         return doc
 
     def paintSection(self, painter, rect, index):

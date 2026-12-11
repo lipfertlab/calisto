@@ -20,7 +20,6 @@ from PySide6.QtCore import Qt, QTimer
 from .rotation import RotationPlotterWindow
 from .traceplotter import TracePlotterWindow
 from .offset import OffsetPlotterWindow
-from .refplotter import RefPlotterWindow
 from .mastercurve import MasterCurvePlotterWindow
 from .noisestability import NoiseStabilityWindow
 from .calibration import CalibrationPlotterWindow
@@ -78,7 +77,6 @@ class FCWindow(QWidget):
         self.forces_per_bead_plotter = None
         self.master_curve_plotter = None
         self.noise_stability_plotter = None
-        self.refplotter = None
 
     def create_leftcol(self):
         col = QGroupBox()
@@ -630,19 +628,9 @@ class FCWindow(QWidget):
         self._present("noise", self.noise_stability_plotter)
 
     def identify_suitable_reference_beads_button_clicked(self):
-        bead_specs = self.state_manager.get_state("bead_specs")
-        bead_types = bead_specs["Type"]
-        nref = (bead_types == BeadType.REFERENCE).sum()
-        if nref == 0:
-            QMessageBox.critical(
-                self,
-                "Error",
-                "No reference beads selected. Select some reference beads",
-            )
-            return
-
-        self.refplotter = RefPlotterWindow(self, self.state_manager)
-        self._present("reference", self.refplotter)
+        go_to = getattr(self.window(), "go_to", None)  # the Reference beads page of the main window
+        if go_to is not None:
+            go_to("reference")
 
     def get_force_calibration_status(self):
         waiting = []

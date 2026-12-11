@@ -9,6 +9,8 @@ long, evaluated every 1 s; windows in which the magnet moves are left out.
 """
 from dataclasses import dataclass, field
 
+from concurrent.futures import as_completed
+
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from scipy.stats import spearmanr
@@ -38,13 +40,16 @@ class BeadSurvey:
     include: np.ndarray         # (beads,) bool, suggested inclusion
     notes: list = field(default_factory=list)
     windows: int = 0            # evaluated windows with the magnet still
-    done: int = 0               # beads whose numbers are filled in; types and notes come last
+    magnet_moves: bool = True   # False: one magnet position throughout, Spearman rho is undefined (NaN)
+    done: int = 0               # number of beads whose numbers are filled in; types and notes come last
+    ready: np.ndarray = None    # (beads,) bool, which beads are filled in (they finish in any order)
     cancelled: bool = False     # set by the caller to stop early (new data, quitting)
 
     @classmethod
     def empty(cls, nb):
         nan = lambda *shape: np.full(shape, np.nan)
-        return cls(nan(nb, 3), nan(nb, 3), nan(nb, 3), nan(nb), nan(nb), [None] * nb, "", np.ones(nb, bool), [""] * nb)
+        return cls(nan(nb, 3), nan(nb, 3), nan(nb, 3), nan(nb), nan(nb), [None] * nb, "", np.ones(nb, bool), [""] * nb,
+                   ready=np.zeros(nb, bool))
 
 
 def _windows(x, w, step):
@@ -86,13 +91,33 @@ def _largest_gap_split(values):
     return below
 
 
+def _survey_bead(trace, still, w, step, mag_med, magnet_moves):
+    """Numbers of one bead, trace (frames, 3) in nm. Runs in a worker process."""
+    p5, p95, rho_s = np.full(3, np.nan), np.full(3, np.nan), np.full(3, np.nan)
+    rho_z = np.nan
+    for a in range(3):
+        win = _windows(trace[:, a], w, step)[still]
+        centre = _median(win, 1)
+        sd = MAD_TO_SD * _median(np.abs(win - centre[:, None]), 1)
+        p5[a], p95[a] = np.nanpercentile(sd, [5, 95])
+        if magnet_moves:
+            rho_s[a] = spearmanr(mag_med, sd, nan_policy="omit")[0]
+            if a == 2:
+                rho_z = spearmanr(mag_med, centre, nan_policy="omit")[0]
+    zlo, zhi = np.nanpercentile(trace[:, 2], [5, 95])
+    return p5, p95, rho_s, rho_z, zhi - zlo
+
+
 def survey(beads, time, mag_time, mag_pos, fsample, file_types=None, out=None, progress_callback=None):
     """Survey every bead. `beads` (frames, beads, 3) in nm, magnet in mm, times in s.
 
     `file_types`: bead types stored in the data file (HDF5); used as given when present.
     `out`: a BeadSurvey.empty(...) filled in place, bead by bead, so a caller can show partial results;
-    `progress_callback(percent, message)` is called after each bead.
+    `progress_callback(percent, message)` is called after each bead. Beads are surveyed in worker
+    processes, in parallel and without holding the GUI's interpreter lock.
     """
+    from .parallel_fits import _pool_executor  # shared worker processes
+
     w = max(4, int(round(WINDOW_S * fsample)))
     step = max(1, int(round(STEP_S * fsample)))
     mag = np.interp(time, mag_time, mag_pos)
@@ -101,23 +126,23 @@ def survey(beads, time, mag_time, mag_pos, fsample, file_types=None, out=None, p
     nb = beads.shape[1]
     res = out if out is not None else BeadSurvey.empty(nb)
     res.windows = int(still.sum())
-    p5, p95, rho_s, rho_z, z_range = res.sigma_p5, res.sigma_p95, res.rho_sigma, res.rho_z, res.z_range
-    for k in range(nb):
-        for a in range(3):
-            if res.cancelled:
-                return res
-            win = _windows(beads[:, k, a], w, step)[still]
-            centre = _median(win, 1)
-            sd = MAD_TO_SD * _median(np.abs(win - centre[:, None]), 1)
-            p5[k, a], p95[k, a] = np.nanpercentile(sd, [5, 95])
-            rho_s[k, a] = spearmanr(mag_med, sd, nan_policy="omit")[0]
-            if a == 2:
-                rho_z[k] = spearmanr(mag_med, centre, nan_policy="omit")[0]
-        zlo, zhi = np.nanpercentile(beads[:, k, 2], [5, 95])
-        z_range[k] = zhi - zlo
-        res.done = k + 1
+    # one magnet position throughout (e.g. stuck beads): no rank correlation with the magnet exists
+    res.magnet_moves = bool(np.ptp(mag_med) > 0) if mag_med.size else False
+    pool = _pool_executor()
+    futures = {pool.submit(_survey_bead, np.ascontiguousarray(beads[:, k, :]), still, w, step, mag_med,
+                           res.magnet_moves): k for k in range(nb)}
+    for future in as_completed(futures):
+        if res.cancelled:
+            for f in futures:
+                f.cancel()
+            return res
+        k = futures[future]
+        res.sigma_p5[k], res.sigma_p95[k], res.rho_sigma[k], res.rho_z[k], res.z_range[k] = future.result()
+        res.ready[k] = True
+        res.done += 1
         if progress_callback:
-            progress_callback(int(100 * (k + 1) / nb), str(k))
+            progress_callback(int(100 * res.done / nb), str(k))
+    p95, p5, rho_z, z_range = res.sigma_p95, res.sigma_p5, res.rho_z, res.z_range
 
     if file_types is not None:
         types, source = list(file_types), "file"
@@ -131,7 +156,7 @@ def survey(beads, time, mag_time, mag_pos, fsample, file_types=None, out=None, p
         if types[k] == BeadType.REFERENCE:
             if np.all(p95[k, :2] / p5[k, :2] > STUCK_RATIO):
                 notes[k] = NOTE_STUCK
-        elif not rho_z[k] <= TETHERED_RHO:
+        elif res.magnet_moves and not rho_z[k] <= TETHERED_RHO:
             include[k] = False
             notes[k] = NOTE_TRASH
     res.types, res.type_source = types, source  # set last: types present means the survey is complete

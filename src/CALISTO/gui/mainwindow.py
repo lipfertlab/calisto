@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QLabel, QListWidgetItem, QMessageBox, QSizePolicy
 
 from .pages.data import DataPage
 from .pages.plateaus import PlateausPage
+from .pages.reference import ReferencePage
 from .pages.traces import TracesPage
 from .uiloader import load_ui
 from .session import add_session_actions
@@ -23,7 +24,7 @@ SECTIONS = [
         ("data", "Data", "DocumentOpen", None),
         ("plateaus", "Plateaus", "FormatJustifyLeft", None),
         ("traces", "Traces", "MultimediaPlayer", None),
-        ("reference", "Reference beads", "SystemSearch", "identify_suitable_reference_beads_button_clicked"),
+        ("reference", "Reference beads", "SystemSearch", None),
         ("offsets", "Offsets", "ZoomFitBest", None),
         ("rotation", "Rotation test", "ViewRefresh", None),
     ]),
@@ -102,6 +103,7 @@ class MainWindow(QObject):
         self.window = load_ui("mainwindow")
         self.window.installEventFilter(self)
         self.window.show_step_widget = self.show_step_widget  # used by the old hub window
+        self.window.go_to = self.go_to
         w = self.window
         self.steps, self.pages, self.rows = {}, {}, {}
         h = w.stepList.fontMetrics().height()
@@ -295,6 +297,9 @@ class MainWindow(QObject):
         self.traces_page = TracesPage(self.state_manager, self.undo_stack)
         self.traces_page.finished.connect(lambda: self.go_to("reference"))
         self._set_page("traces", self.traces_page)
+        self.reference_page = ReferencePage(self.state_manager, self.undo_stack)
+        self.reference_page.finished.connect(lambda: self.go_to("offsets"))
+        self._set_page("reference", self.reference_page)
         for key in STEP_CONTROLS:
             self._set_page(key, self._controls_page(key))
         self.go_to("plateaus")

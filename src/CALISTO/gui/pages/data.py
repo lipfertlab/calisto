@@ -326,32 +326,39 @@ class DataPage(QWidget):
             source = "from file" if result.type_source == "file" else "from data"
             table.horizontalHeaderItem(1).setText(f"Type ({source})")
         else:
-            self.canvas.beadHeader.setText(f"Beads · surveying {min(result.done + 1, nb)} of {nb}…")
+            self.canvas.beadHeader.setText(f"Beads · surveyed {result.done} of {nb}…")
             table.horizontalHeaderItem(1).setText("Type")
         num = lambda v, d=None: loc.toString(float(v), "f", d if d is not None else (0 if abs(v) >= 100 else 1))
         table.setRowCount(nb)
         for k in range(nb):
             pending = "…"
             cells = [str(k + 1), str(result.types[k]) if complete else pending]
-            if k < result.done:
+            if result.ready[k]:
+                rho = (lambda v: num(v, 2)) if result.magnet_moves else (lambda v: "N/A")
                 cells += [f"{num(result.sigma_p5[k, a])}-{num(result.sigma_p95[k, a])}" for a in range(3)]
                 cells.append(num(result.z_range[k], 0))
-                cells += [num(result.rho_sigma[k, a], 2) for a in range(3)]
-                cells.append(num(result.rho_z[k], 2))
+                cells += [rho(result.rho_sigma[k, a]) for a in range(3)]
+                cells.append(rho(result.rho_z[k]))
             else:
                 cells += [pending] * 8
             note = result.notes[k] if complete else ""
             short = {NOTE_STUCK: "Possible stuck magnetic", NOTE_TRASH: "Excluded: z not following magnet"}.get(note, "")
             cells.append(short if complete else pending)
             for j, text in enumerate(cells):
+                old = table.item(k, j)
+                tip = note + ("" if result.include[k] else ". Excluded by default; include it in the bead table to use it.") if note else ""
+                if text == "N/A":
+                    tip = "The magnet does not move in this recording, so there is no correlation with it."
+                if old is not None and old.text() == text and old.toolTip() == tip:
+                    continue  # unchanged: every new item makes the header re-measure all columns
                 item = QTableWidgetItem(text)
                 left = j in (0, 1, len(cells) - 1)
                 item.setTextAlignment((Qt.AlignmentFlag.AlignLeft if left else Qt.AlignmentFlag.AlignRight)
                                       | Qt.AlignmentFlag.AlignVCenter)
                 if text == pending:
                     item.setForeground(self.palette().color(QPalette.ColorRole.PlaceholderText))
-                if note:
-                    item.setToolTip(note + ("" if result.include[k] else ". Excluded by default; include it in the bead table to use it."))
+                if tip:
+                    item.setToolTip(tip)
                 table.setItem(k, j, item)
 
     def _state_changed(self, state):
@@ -383,6 +390,8 @@ class DataPage(QWidget):
         if state.get("mag_pos") is None and state.get("bead_pos") is None:
             c.canvasStack.setCurrentWidget(c.emptyPage)
         missing = [text for key, text in REQUIRED.items() if state.get(key) is None]
+        if not missing and state.get("bead_survey") is None:
+            missing.append("the bead check (running)")
         ui.continueButton.setEnabled(not missing)
         if missing:
             ui.statusLabel.setText("Still needed: " + ", ".join(missing) + ".")

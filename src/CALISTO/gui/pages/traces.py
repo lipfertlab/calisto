@@ -11,12 +11,18 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QHeaderView, QLabel, QMe
 from ...engines.engine import BeadType, TestResult
 from ..plotstyle import LINE_WIDTH, bead_colour
 from ..uiloader import secondary, style_header
-from .common import PlotPanel, build_panes
+from ..worker import WorkerManager
+from .common import Envelope, PlotPanel, build_panes, click_clears_selection
 from .plateaus import blend, plateau_shading
 
 COLUMNS = ["Bead", "Show", "Type", "Include"]
 BEAD, SHOW, TYPE, INCLUDE = range(len(COLUMNS))
 AXES = "XYZ"
+
+
+def bead_envelopes(time, pos):
+    """Background job: min/max pyramids of one bead's X, Y, Z (frames x 3) and its X/Y medians."""
+    return [Envelope(time, pos[:, a]) for a in range(pos.shape[1])], [float(np.nanmedian(pos[:, a])) for a in range(2)]
 
 
 class BeadEdit(QUndoCommand):
@@ -104,6 +110,9 @@ class TracesPage(QWidget):
         self._to_draw = []
         self._draw_timer = QTimer(self, singleShot=True, interval=0)
         self._draw_timer.timeout.connect(self._draw_next)
+        self.worker_manager = WorkerManager(self)
+        self._building = None    # bead whose envelopes are being built in the background
+        self._draw_run = 0       # results for older data are dropped
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -292,16 +301,32 @@ class TracesPage(QWidget):
             self._fit_y()
 
     def _draw_next(self):
+        if self._building is not None:
+            return  # one bead at a time; the next starts when it is drawn
         while self._to_draw:
             bead = self._to_draw.pop(0)
             if bead in self.shown and (bead, 0) not in self.curves:
-                self._make_curves(bead)
-                self._fit_y()
+                sm = self.state_manager
+                self._building, run = bead, self._draw_run
+                self.worker_manager.run_async(
+                    bead_envelopes, sm.get_state("time"), sm.get_state("bead_pos")[:, bead, :],
+                    on_result=lambda built, b=bead: run == self._draw_run and self._built(b, built),
+                    on_error=lambda *_: setattr(self, "_building", None))
                 break
-        if self._to_draw:
+        self._report_drawing()
+
+    def _built(self, bead, built):
+        self._building = None
+        if bead in self.shown and (bead, 0) not in self.curves:
+            self._make_curves(bead, built)
+            self._fit_y()
+        self._draw_next()
+
+    def _report_drawing(self):
+        if self._to_draw or self._building is not None:
+            pending = len(self._to_draw) + (self._building is not None)
             self.ui.statusLabel.setText(f"Drawing traces: {len(self.curves) // len(AXES)} of "
-                                        f"{len(self.curves) // len(AXES) + len(self._to_draw)} beads…")
-            self._draw_timer.start()
+                                        f"{len(self.curves) // len(AXES) + pending} beads…")
         elif self.selected is None:
             self._update_status()
 
@@ -309,14 +334,13 @@ class TracesPage(QWidget):
         for plot in self.axis_plots:
             plot.fit_y()
 
-    def _make_curves(self, bead):
-        sm = self.state_manager
-        time, pos = sm.get_state("time"), sm.get_state("bead_pos")
+    def _make_curves(self, bead, built):
+        time, pos = self.state_manager.get_state("time"), self.state_manager.get_state("bead_pos")
+        envelopes, medians = built
         for axis, plot in enumerate(self.axis_plots):
-            r = pos[:, bead, axis]
-            curve = plot.add_long_curve(time, r)
+            curve = plot.add_long_curve(time, pos[:, bead, axis], envelopes[axis])
             if axis < 2:  # X and Y relative to the bead's median: shifted, the data are not copied
-                curve.setPos(0, -float(np.nanmedian(r)))
+                curve.setPos(0, -medians[axis])
             curve.setCurveClickable(True, width=8)
             curve.sigClicked.connect(lambda *_, b=bead: self.ui.beadTable.selectRow(b))
             self.curves[bead, axis] = curve
@@ -349,9 +373,8 @@ class TracesPage(QWidget):
 
     def eventFilter(self, obj, event):
         table = self.ui.beadTable
-        if (obj is table.viewport() and event.type() == QEvent.Type.MouseButtonPress
-                and not table.indexAt(event.position().toPoint()).isValid()):
-            table.clearSelection()
+        if obj is table.viewport() and click_clears_selection(table, event):
+            return True
         return super().eventFilter(obj, event)
 
     def changeEvent(self, event):

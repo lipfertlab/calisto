@@ -14,6 +14,25 @@ INSPECTOR_WIDTH = 320  # wide enough for the longest label + spin box; same on e
 CANVAS_MARGIN = 20     # HIG window margin; the canvas is the page's main surface
 
 
+def click_clears_selection(table, event):
+    """A click below the last row, or a second click on the selected row, clears the table's selection.
+
+    Clicks on check boxes keep their normal meaning. Returns True when the click was used here.
+    """
+    if event.type() != QEvent.Type.MouseButtonPress:
+        return False
+    index = table.indexAt(event.position().toPoint())
+    if not index.isValid():
+        table.clearSelection()
+        return False
+    item = table.item(index.row(), index.column())
+    checkable = item is not None and bool(item.flags() & Qt.ItemFlag.ItemIsUserCheckable)
+    if not checkable and table.selectionModel().isRowSelected(index.row(), index.parent()):
+        table.clearSelection()
+        return True
+    return False
+
+
 def build_panes(page, canvas_ui, inspector_ui):
     """Load the page's canvas and inspector .ui files and lay them out side by side."""
     canvas = load_ui(canvas_ui)
@@ -151,11 +170,14 @@ class PalettePlot(pg.PlotWidget):
             self._recolour()
         super().changeEvent(event)
 
-    def add_long_curve(self, x, y):
+    def add_long_curve(self, x, y, envelope=None):
         """Plot a long time series through a min/max pyramid instead of pyqtgraph's downsampling,
-        which rebuilds the envelope from every visible sample on each zoom or pan."""
+        which rebuilds the envelope from every visible sample on each zoom or pan.
+
+        Building the pyramid of a long recording takes a noticeable time: pass one built in the
+        background (`Envelope(x, y)` in a worker) to keep the window responsive."""
         curve = self.plot()
-        self.envelopes[curve] = Envelope(x, y)
+        self.envelopes[curve] = envelope if envelope is not None else Envelope(x, y)
         self._redraw_long()
         return curve
 

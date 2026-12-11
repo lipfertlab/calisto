@@ -27,7 +27,9 @@ def prepare_multibeadmeasurement(state_manager):
     options = (state_manager.get_state("fsample"), state_manager.get_state("axis"),
                state_manager.get_state("bead_radius"),
                1.3806503e-2 * state_manager.get_state("temperature"))
-    sources = (bead_pos, plateaus, zmag_pos)
+    # reference beads with tracking glitches interpolated (Reference beads page), or None for the raw traces
+    reference_clean = state_manager.get_state("reference_clean")
+    sources = (bead_pos, plateaus, zmag_pos, reference_clean)
     source_revision = getattr(state_manager, "_measurement_source_revision", 0)
     previous = getattr(state_manager, "_measurement_inputs", None)
     reusable = (measurements is not None and previous is not None
@@ -74,6 +76,7 @@ def prepare_multibeadmeasurement(state_manager):
         same_inputs = (measurements is not None and previous is not None and len(previous) > 6
                        and previous[6] == getattr(state_manager, "_measurement_data_revision", 0)
                        and previous[0][0] is bead_pos and previous[0][2] is zmag_pos
+                       and previous[0][3] is reference_clean
                        and np.array_equal(previous[1], types) and np.array_equal(previous[2], offsets)
                        and previous[4] == options and len(previous[0][1]) == len(measurements)
                        and np.array_equal(previous[3][refmask], include[refmask]))
@@ -97,6 +100,9 @@ def prepare_multibeadmeasurement(state_manager):
             traces = bead_pos[pl].transpose(1, 2, 0)
             if np.shares_memory(traces, bead_pos):
                 traces = traces.copy()
+            if reference_clean is not None:
+                clean_beads, clean = reference_clean
+                traces[clean_beads] = clean[pl].transpose(1, 2, 0)
             traces[:, 2, :] -= offsets[:, None]
             m = MultiBeadMeasurement(
                 options[0], zmag_pos[pl].mean(), 0.0, options[1], traces,
