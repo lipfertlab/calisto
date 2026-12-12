@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QLabel, QListWidgetItem, QMessageBox, QSizePolicy
 from .pages.data import DataPage
 from .pages.plateaus import PlateausPage
 from .pages.offsets import OffsetsPage
+from .pages.rotation import RotationPage
 from .pages.reference import ReferencePage
 from .pages.traces import TracesPage
 from .uiloader import load_ui
@@ -40,7 +41,7 @@ SECTIONS = [
 ]
 STEPS = [step for _, steps in SECTIONS for step in steps]
 # steps whose inputs live in a group box of the hub: shown above the step's view
-STEP_CONTROLS = {"rotation": "rotation_curve_box"}
+STEP_CONTROLS = {}
 
 
 def step_badge(key, state):
@@ -307,6 +308,9 @@ class MainWindow(QObject):
         self.offsets_page = OffsetsPage(self.state_manager, self.undo_stack)
         self.offsets_page.finished.connect(lambda: self.go_to("rotation"))
         self._set_page("offsets", self.offsets_page)
+        self.rotation_page = RotationPage(self.state_manager, self.undo_stack)
+        self.rotation_page.finished.connect(lambda: self.go_to("noise"))
+        self._set_page("rotation", self.rotation_page)
         for key in STEP_CONTROLS:
             self._set_page(key, self._controls_page(key))
         self.go_to("plateaus")

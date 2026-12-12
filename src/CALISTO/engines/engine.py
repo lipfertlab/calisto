@@ -47,7 +47,7 @@ class TetherType(Enum):
         mapping = {
             TetherType.NICKED: "Nicked",
             TetherType.SUPERCOILABLE: "Supercoilable",
-            TetherType.DOUBLETETHERED: "Double Tethered",
+            TetherType.DOUBLETETHERED: "Multiple Tethered",
             # TetherType.OFF_CENTER: "Off-Center Attached",
             TetherType.NO_TETHER: "No Tether",
         }

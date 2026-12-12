@@ -129,6 +129,17 @@ class Envelope:
         return xs, ys
 
 
+def style_axis(axis):
+    """Axis line, ticks and labels in palette colours (also for colour bars, which have their own axis)."""
+    pal = QPalette()
+    # Mid is nearly the background colour in dark mode: mix text into the background instead
+    base, text = pal.color(QPalette.ColorRole.Base), pal.color(QPalette.ColorRole.Text)
+    ink = QColor.fromRgbF(*(0.4 * b + 0.6 * t for b, t in zip(base.getRgbF()[:3], text.getRgbF()[:3])))
+    axis.setPen(pg.mkPen(ink, width=AXIS_WIDTH))
+    axis.setTickPen(pg.mkPen(ink, width=1))  # the grid is drawn with the tick pen: keep it hairline
+    axis.setTextPen(text)
+
+
 class PalettePlot(pg.PlotWidget):
     """A pyqtgraph plot in the palette's colours; recolours itself when light/dark mode changes.
 
@@ -156,16 +167,9 @@ class PalettePlot(pg.PlotWidget):
         self._recolour()
 
     def _recolour(self):
-        pal = QPalette()
-        self.setBackground(pal.color(QPalette.ColorRole.Base))
+        self.setBackground(QPalette().color(QPalette.ColorRole.Base))
         for name in ("left", "bottom", "right", "top"):
-            axis = self.getPlotItem().getAxis(name)
-            # Mid is nearly the background colour in dark mode: mix text into the background instead
-            base, text = pal.color(QPalette.ColorRole.Base), pal.color(QPalette.ColorRole.Text)
-            ink = QColor.fromRgbF(*(0.4 * b + 0.6 * t for b, t in zip(base.getRgbF()[:3], text.getRgbF()[:3])))
-            axis.setPen(pg.mkPen(ink, width=AXIS_WIDTH))
-            axis.setTickPen(pg.mkPen(ink, width=1))  # the grid is drawn with the tick pen: keep it hairline
-            axis.setTextPen(pal.color(QPalette.ColorRole.Text))
+            style_axis(self.getPlotItem().getAxis(name))
 
     def changeEvent(self, event):
         if event.type() == QEvent.Type.PaletteChange and self.getPlotItem() is not None:  # may come during init

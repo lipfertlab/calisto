@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QTableWidget,
 )
 from PySide6.QtCore import Qt, QTimer
-from .rotation import RotationPlotterWindow
 from .traceplotter import TracePlotterWindow
 from .offset import OffsetPlotterWindow
 from .mastercurve import MasterCurvePlotterWindow
@@ -29,7 +28,6 @@ from .worker import WorkerManager
 from pathlib import Path
 import sys
 
-from ..engines.rotation_engine import classify_rotation_beads
 from ..engines.engine import FileType, BeadType
 from ..engines import fcalibration_engine as engine
 from ..engines.calibration_engine import prepare_multibeadmeasurement, precompute_fits
@@ -595,20 +593,7 @@ class FCWindow(QWidget):
         self.state_manager.set_state("offset_filter", (min_offset, max_offset))
 
     def rotation_test_button_clicked(self):
-        try:
-            engine.verify_rot_data_consistency(self.state_manager)
-        except Exception as e:
-            QMessageBox.critical(
-                self, "Error", f"Error verifying data consistency: {e}"
-            )
-            return
-        if self.state_manager.get_state("rotation_classification") is None:
-            try:  # classify once per loaded test; later changes by the user are kept
-                classify_rotation_beads(self.state_manager)
-            except ValueError as e:
-                self.force_calibration_status_label.setText(f"Automatic rotation classification skipped: {e}")
-        self.rotation_plotter = RotationPlotterWindow(self, self.state_manager)
-        self._present("rotation", self.rotation_plotter)
+        self.window().go_to("rotation")
 
     def forces_per_bead_button_clicked(self):
         # Don't prepare measurements here - CalibrationPlotterWindow handles it asynchronously
