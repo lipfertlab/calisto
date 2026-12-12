@@ -11,22 +11,31 @@ from ..tweezepy import AV
 from .engine import BeadType
 
 
-def process_raw_data(state_manager):
-    rawdata = state_manager.get_state("offset_rawdata")
-    bead_specs = state_manager.get_state("bead_specs")
+def offset_traces(rawdata, time, bead_specs, mask_glitches=True):
+    """z of every bead in the offset recording minus the mean z of the reference beads in use.
+
+    The offset recording inherits the choices made for the measurement: the reference beads
+    in use (Include) and, when glitch masking is on, glitch-interpolated reference traces.
+    """
+    from .reference_engine import masked_positions
 
     ztraces = rawdata[:, :, 2]
+    mask = ((bead_specs["Type"] == BeadType.REFERENCE).to_numpy()
+            & bead_specs["Include"].to_numpy().astype(bool))
+    if not mask.any():
+        return ztraces.astype(float, copy=True)
+    refs = np.flatnonzero(mask)
+    fs = (len(time) - 1) / (time[-1] - time[0]) if len(time) > 1 else 1.0
+    clean, _ = masked_positions(rawdata[:, refs, 2:3], fs, np.arange(len(refs)), mask_glitches)
+    reftrace = clean[:, :, 0].mean(axis=1)
+    return ztraces - reftrace[:, None]
 
-    refbead_mask = (bead_specs["Type"] == BeadType.REFERENCE).to_numpy()
-    include_mask = bead_specs["Include"].to_numpy()
 
-    mask = refbead_mask & include_mask
-    reftrace = ztraces[:, mask].mean(axis=1)
-    reftrace = reftrace.reshape([reftrace.shape[0], 1])
-
-    ztraces = ztraces - reftrace
-
-    state_manager.set_state("offset_traces", ztraces)
+def process_raw_data(state_manager):
+    state_manager.set_state("offset_traces", offset_traces(
+        state_manager.get_state("offset_rawdata"), state_manager.get_state("offset_time"),
+        state_manager.get_state("bead_specs"),
+        state_manager.get_state("mask_reference_glitches") is not False))
 
 
 def _segment_gain(cs, a, b):
@@ -92,6 +101,28 @@ def smoothmin(trc, wdivisor=2, polyo=3, windowmin=10):
     smooth_trace = savgol_filter(trc, window_length=owl, polyorder=polyo)
     # Savitzky-Golay can overshoot below the data; never go below the raw minimum.
     return float(max(np.min(trc), np.min(smooth_trace)))
+
+
+def smooth(trc, wdivisor=2, polyo=3, windowmin=10):
+    """The Savitzky-Golay smoothed plateau that smoothmin takes its minimum from."""
+    tau = av_floor_tau(trc)
+    owl = min(max(windowmin, tau // wdivisor), len(trc))
+    if owl <= polyo:
+        return np.asarray(trc, dtype=float)
+    return savgol_filter(trc, window_length=owl, polyorder=polyo)
+
+
+def smoothed_trace(trace):
+    """The whole offset trace as the Minimum method sees it: each of the three plateaus
+    smoothed with its own window. NaN when the trace cannot be split (tracking gaps)."""
+    trace = np.asarray(trace, dtype=float)
+    try:
+        if not np.isfinite(trace).all():
+            raise ValueError
+        i, j = split_three_plateaus(trace)
+    except ValueError:
+        return np.full(trace.shape, np.nan)
+    return np.concatenate([smooth(s) for s in (trace[:i], trace[i:j], trace[j:])])
 
 
 def get_minimum_offset(trace):
@@ -315,7 +346,26 @@ def _both_offsets(trace):
     return minimum, gmm, u_stat
 
 
-def batch_offsets(state_manager):
+def bead_offsets(traces, bead_ids, progress=None):
+    """(Minimum, GMM, statistical error of Minimum) for each bead, computed in worker processes.
+
+    `progress(bead, result)` is called as each bead finishes, so a caller can show partial results.
+    """
+    from concurrent.futures import as_completed
+
+    from .parallel_fits import _pool_executor
+    pool = _pool_executor()
+    futures = {pool.submit(_both_offsets, np.ascontiguousarray(traces[:, b])): b for b in bead_ids}
+    results = {}
+    for future in as_completed(futures):
+        b = futures[future]
+        results[b] = future.result()
+        if progress is not None:
+            progress(b, results[b])
+    return [results[b] for b in bead_ids]
+
+
+def offset_table(traces, specs, results=None):
     """Minimum and GMM offsets of every magnetic bead, their uncertainty, and flags
     for suspicious offsets.
 
@@ -328,12 +378,11 @@ def batch_offsets(state_manager):
     Flags: the two methods differ by more than METHOD_TOLERANCE_NM; the offset in use
     (else Minimum, else GMM) is more than MEDIAN_TOLERANCE_NM from the median of the
     included magnetic beads; the trace has tracking gaps (NaN).
+    `results`: per-bead (Minimum, GMM, u_stat) already computed by bead_offsets.
     """
-    from .parallel_fits import _pool_executor
-    traces = state_manager.get_state("offset_traces")
-    specs = state_manager.get_state("bead_specs")
     ids = np.flatnonzero((specs["Type"] == BeadType.MAGNETIC).to_numpy())
-    results = list(_pool_executor().map(_both_offsets, [traces[:, b] for b in ids]))
+    if results is None:
+        results = bead_offsets(traces, ids)
     table = pd.DataFrame({
         "#Bead_ID": ids,
         "Include": specs["Include"].to_numpy()[ids].astype(bool),
@@ -354,3 +403,8 @@ def batch_offsets(state_manager):
     table["Offset_Error"] = np.where(table["Methods_Disagree"], np.nan,
                                      np.hypot(table["Offset_Error_Stat"], table["Offset_Error_Method"]))
     return table
+
+
+def batch_offsets(state_manager):
+    """offset_table of the state's offset traces and bead table."""
+    return offset_table(state_manager.get_state("offset_traces"), state_manager.get_state("bead_specs"))

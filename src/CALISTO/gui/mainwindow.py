@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QLabel, QListWidgetItem, QMessageBox, QSizePolicy
 
 from .pages.data import DataPage
 from .pages.plateaus import PlateausPage
+from .pages.offsets import OffsetsPage
 from .pages.reference import ReferencePage
 from .pages.traces import TracesPage
 from .uiloader import load_ui
@@ -39,7 +40,7 @@ SECTIONS = [
 ]
 STEPS = [step for _, steps in SECTIONS for step in steps]
 # steps whose inputs live in a group box of the hub: shown above the step's view
-STEP_CONTROLS = {"offsets": "OffsetBox", "rotation": "rotation_curve_box"}
+STEP_CONTROLS = {"rotation": "rotation_curve_box"}
 
 
 def step_badge(key, state):
@@ -53,7 +54,10 @@ def step_badge(key, state):
         from ..engines.engine import BeadType
         n = int((specs["Type"] == BeadType.REFERENCE).sum())
         return f"{n} ref" if n else ""
-    done = {"offsets": "offset_type", "rotation": "rotation_classification",
+    if key == "offsets" and state.get("offset_type") is not None:
+        names = {1: "table", 2: "recording", 3: "one value"}
+        return names.get(state["offset_type"].value, "\u2713")
+    done = {"rotation": "rotation_classification",
             "noise": "stability", "master": "master_curve_params"}
     return "\u2713" if key in done and state.get(done[key]) is not None else ""
 
@@ -300,6 +304,9 @@ class MainWindow(QObject):
         self.reference_page = ReferencePage(self.state_manager, self.undo_stack)
         self.reference_page.finished.connect(lambda: self.go_to("offsets"))
         self._set_page("reference", self.reference_page)
+        self.offsets_page = OffsetsPage(self.state_manager, self.undo_stack)
+        self.offsets_page.finished.connect(lambda: self.go_to("rotation"))
+        self._set_page("offsets", self.offsets_page)
         for key in STEP_CONTROLS:
             self._set_page(key, self._controls_page(key))
         self.go_to("plateaus")

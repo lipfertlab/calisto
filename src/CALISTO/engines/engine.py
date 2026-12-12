@@ -83,6 +83,8 @@ class TestResult(Enum):
     EXCLUDED_BY_OFFSET_FILTER = 13
     INCLUDED_BY_USER_ROTATION = 14
     EXCLUDED_BY_USER_ROTATION = 15
+    INCLUDED_BY_USER_OFFSETS = 16
+    EXCLUDED_BY_USER_OFFSETS = 17
 
     def __str__(self):
         mapping = {
@@ -102,6 +104,8 @@ class TestResult(Enum):
             TestResult.EXCLUDED_BY_OFFSET_FILTER: "Excluded by Offset Filter",
             TestResult.INCLUDED_BY_USER_ROTATION: "Included by User (Rotation Plot)",
             TestResult.EXCLUDED_BY_USER_ROTATION: "Excluded by User (Rotation Plot)",
+            TestResult.INCLUDED_BY_USER_OFFSETS: "Included by User (Offsets)",
+            TestResult.EXCLUDED_BY_USER_OFFSETS: "Excluded by User (Offsets)",
         }
         return mapping.get(self, self.name)
 

@@ -43,6 +43,8 @@ def build_panes(page, canvas_ui, inspector_ui):
     inspector.setWidgetResizable(True)
     inspector.setFrameShape(QScrollArea.Shape.NoFrame)
     inspector.setFixedWidth(INSPECTOR_WIDTH)
+    # the inspector scrolls vertically only; its contents are laid out to its width
+    inspector.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     inspector.setBackgroundRole(QPalette.ColorRole.Window)
     row = QHBoxLayout(page)
     row.setContentsMargins(0, 0, 0, 0)

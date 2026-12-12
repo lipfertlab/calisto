@@ -383,7 +383,9 @@ def process_offset_filter(state_manager, min_offset, max_offset):
             bead_specs.at[bid, "Include"] = include
             bead_specs.at[bid, "Test Result"] = reason
         offset = bead_specs.at[bid, "Offset"]
-        if bead_specs.at[bid, "Include"] and not (min_offset <= offset <= max_offset):
+        # a bead without an offset is not outside the range, and one the user chose to use stays used
+        if (bead_specs.at[bid, "Include"] and np.isfinite(offset) and not (min_offset <= offset <= max_offset)
+                and bead_specs.at[bid, "Test Result"] != TestResult.INCLUDED_BY_USER_OFFSETS):
             saved[bid] = (True, bead_specs.at[bid, "Test Result"])
             bead_specs.at[bid, "Include"] = False
             bead_specs.at[bid, "Test Result"] = TestResult.EXCLUDED_BY_OFFSET_FILTER
