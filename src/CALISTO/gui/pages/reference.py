@@ -30,9 +30,9 @@ def tau_max(state):
     return min(longest, pos.shape[0] / 10) / fs
 
 
-def assess(state, beads, mask):
+def assess(state, beads, mask, masked=None):
     """Background job: drift of every reference bead against the median of all reference beads."""
-    return ref.assess(state["bead_pos"], state["fsample"], beads, tau_max(state), mask)
+    return ref.assess(state["bead_pos"], state["fsample"], beads, tau_max(state), mask, masked)
 
 
 def trace_envelope(t, x, own, common):
@@ -72,6 +72,9 @@ class ReferencePage(QWidget):
         self._generation = 0     # results of superseded curve jobs are dropped
         self._data_generation = 0  # same for the drift jobs
         self._drifts = {}        # mask glitches on/off -> ReferenceDrift; both are computed so the toggle is instant
+        self._masked = {}        # (traces, beads, mask) -> masked positions, reused when only the plateaus change
+        self._plateau_timer = QTimer(self, singleShot=True, interval=300)  # plateaus and tolerance come together
+        self._plateau_timer.timeout.connect(self._plateaus_changed)
         self.canvas, self.ui, self.inspector = build_panes(self, "reference_canvas", "reference_inspector")
         c, ui = self.canvas, self.ui
         style_header(c.titleLabel, c.subtitleLabel)
@@ -154,6 +157,9 @@ class ReferencePage(QWidget):
             return
         beads = self._references()
         self._data_generation += 1
+        self._generation += 1  # pending updates and traces of the old drift must not land on the new one
+        self._trace_run += 1
+        self._trace_queue, self._building = [], False
         self._drifts = {}
         self.drift, self.sigma = None, None
         self._fill_table(beads)
@@ -170,8 +176,11 @@ class ReferencePage(QWidget):
     def _measure(self, beads, mask):
         generation = self._data_generation
         state = {k: self.state_manager.get_state(k) for k in ("bead_pos", "fsample", "plateaus")}
+        # glitch masking depends on the traces only: new plateaus reuse it (it is the slow part)
+        masked = self._masked.get((id(state["bead_pos"]), tuple(int(b) for b in beads), mask))
+        self._tau_max = tau_max(state)
         self.worker_manager.run_async(
-            assess, state, beads, mask,
+            assess, state, beads, mask, masked,
             on_result=lambda drift: self._assessed(drift, mask, generation),
             on_error=lambda msg, _tb: self.ui.statusLabel.setText(f"Drift could not be measured: {msg}"))
 
@@ -179,6 +188,9 @@ class ReferencePage(QWidget):
         if generation != self._data_generation:
             return
         self._drifts[mask] = drift
+        self._masked = {k: v for k, v in self._masked.items() if k[0] == id(self.state_manager.get_state("bead_pos"))}
+        self._masked[(id(self.state_manager.get_state("bead_pos")), tuple(int(b) for b in drift.beads), mask)] = \
+            (drift.clean, drift.masks)
         if (not mask) not in self._drifts:
             self._measure(drift.beads, not mask)  # the other setting, so the toggle switches without waiting
         if mask == self.ui.maskCheck.isChecked():
@@ -288,8 +300,18 @@ class ReferencePage(QWidget):
                 self.refresh()
             else:
                 self._recompute()
-        elif changed in ("plateaus", "tolerance", "bead_pos"):
+        elif changed == "bead_pos":
             self.refresh()
+        elif changed in ("plateaus", "tolerance"):
+            self._plateau_timer.start()
+
+    def _plateaus_changed(self):
+        """New plateaus change only the longest averaging time; nothing to redo when that stays."""
+        state = {k: self.state_manager.get_state(k) for k in ("bead_pos", "fsample", "plateaus")}
+        if self.drift is not None and state["bead_pos"] is not None and np.isclose(
+                tau_max(state), getattr(self, "_tau_max", np.nan)):
+            return
+        self.refresh()
 
     # table -----------------------------------------------------------------
     def _swatch(self, bead):

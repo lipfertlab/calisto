@@ -14,13 +14,14 @@ from PySide6.QtGui import (QGuiApplication, QIcon, QKeySequence, QPalette, QPixm
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QListWidgetItem, QTableWidgetItem, QWidget
 
 from ...engines import calibration_engine as ce
+from ...engines import noisestability_engine as ne
 from ...engines import gamma_check
 from ...engines.engine import BeadType, TestResult
 from ..plotitems import LogErrorBarItem
 from ..plotstyle import EMPHASIS_WIDTH, LINE_WIDTH, bead_colour
 from ..uiloader import secondary, style_header
 from ..worker import WorkerManager
-from .common import PlotPanel, build_panes
+from .common import fit_table_height, measurements_or_build, on_screen, shrinkable_list, PlotPanel, build_panes
 
 METHODS = ("HV", "AV", "PSD")
 SYMBOLS = {"PSD": "o", "AV": "s", "HV": "t"}  # methods differ by shape, not only by colour
@@ -38,9 +39,10 @@ EXCLUDED_NOTES = {
 }
 
 
-def bead_job(plateaus, use, cv, temp):
-    """Worker job: one bead's curve (calibration_engine.bead_curve), never raising for a bad plateau."""
-    return ce.bead_curve(plateaus, use, cv, temp)
+def bead_job(plateaus, use, cv, temp, cancelled=lambda: False):
+    """Worker job: one bead's curve (calibration_engine.bead_curve), never raising for a bad plateau.
+    Returns None when cancelled (the page has moved on to other inputs)."""
+    return ce.bead_curve(plateaus, use, cv, temp, cancelled)
 
 
 class BeadUseEdit(QUndoCommand):
@@ -142,6 +144,9 @@ class ForcesPage(QWidget):
         params.setVerticalHeaderLabels(list(PARAMS))
         params.setHorizontalHeaderLabels(list(METHODS))
         params.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        fit_table_height(params)  # the inspector fits the window: fixed-size table, the failed-fits list shrinks
+        shrinkable_list(ui.failList)
+        ui.inspectorLayout.setStretchFactor(ui.failGroup, 1)  # spare height goes to the list
         copy = QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), params, self._copy_params)
         copy.setContext(Qt.ShortcutContext.WidgetShortcut)
 
@@ -196,14 +201,25 @@ class ForcesPage(QWidget):
 
     # computing ---------------------------------------------------------------
     def refresh(self):
+        if not on_screen(self):  # refit when shown (showEvent), not for every change made elsewhere
+            self._stale = True
+            self._run += 1  # and stop what is still running for older inputs
+            return
+        self._stale = False
         if not self._ready():
             self._inputs, self.curves, self._queue = None, {}, []
             self._show()
             return
         try:
-            measurements = ce.prepare_multibeadmeasurement(self.state_manager)
+            measurements = measurements_or_build(self.state_manager, self.worker_manager, self._refresh_timer.start)
         except Exception as error:
             self.ui.statusLabel.setText(f"Could not prepare the fits: {error}")
+            return
+        if measurements is None:  # new plateaus are being built: the old run must not go on with new ticks
+            self._run += 1
+            self._inputs, self.curves, self._queue = None, {}, []
+            self._show()
+            self.ui.statusLabel.setText("Preparing the plateaus…")
             return
         key = self._key(measurements)
         if key != self._inputs:
@@ -221,13 +237,16 @@ class ForcesPage(QWidget):
     def _next(self, run):
         if run != self._run or not self._queue:
             return
-        bead = int(self._queue.pop(0))
         sm = self.state_manager
+        if sm.get_state("inclusion").shape[1] != len(self._measurements):
+            return  # the plateaus changed; refresh starts a new run on them
+        bead = int(self._queue.pop(0))
         plateaus = [(m.mag_pos, m[bead]) for m in self._measurements]
         self.worker_manager.run_async(
             bead_job, plateaus, sm.get_state("inclusion")[bead].copy(),
             sm.get_state("bead_radius_cv") or gamma_check.DEFAULT_CV, sm.get_state("temperature"),
-            on_result=lambda out: self._fitted(run, bead, out),
+            lambda: run != self._run,  # stops the fits as soon as a newer run starts
+            on_result=lambda out: out is not None and self._fitted(run, bead, out),
             on_error=lambda msg, _tb: self._failed(run, bead, msg))
 
     def _fitted(self, run, bead, out):
@@ -406,9 +425,9 @@ class ForcesPage(QWidget):
         if "error" in out:
             return f"Fitting failed: {out['error']}"
         inclusion = self.state_manager.get_state("inclusion")[bead]
-        s = self.state_manager.get_state("stability")
+        s = ne.current_stability(self.state_manager)
         rejected = 0
-        if s is not None and s["stable"].shape[0] == len(self._magnetic()):
+        if s is not None:
             row = int(np.searchsorted(self._magnetic(), bead))
             rejected = int((~inclusion & ~s["stable"][row]).sum())
         check = out["gamma"]
@@ -491,9 +510,9 @@ class ForcesPage(QWidget):
         chosen = self.method()
         shown = [m for m in METHODS if m == chosen or self.ui.othersCheck.isChecked()]
         use = out["use"]
-        s = self.state_manager.get_state("stability")
+        s = ne.current_stability(self.state_manager)
         rejected = np.zeros(len(use), bool)
-        if s is not None and s["stable"].shape == (len(self._magnetic()), len(use)):
+        if s is not None and s["stable"].shape[1] == len(use):  # the curve may still be of the old plateaus
             rejected = ~use & ~s["stable"][int(np.searchsorted(self._magnetic(), bead))]
         for method in sorted(shown, key=lambda m: m == chosen):  # the chosen method on top
             main = method == chosen
@@ -569,6 +588,11 @@ class ForcesPage(QWidget):
         if len(points):
             x = points[0].pos().x()
             self._select_point(int(np.nanargmin(np.abs(np.asarray(xs) - x))))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if getattr(self, "_stale", False):
+            self._refresh_timer.start()
 
     def changeEvent(self, event):
         if event.type() == QEvent.Type.PaletteChange and hasattr(self, "mag_panel"):

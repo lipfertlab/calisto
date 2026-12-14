@@ -126,11 +126,13 @@ class PlateausPage(QWidget):
             button.setDefaultAction(action)
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
 
-        # redetect once typing pauses, not on every keystroke
-        self._timer = QTimer(self, singleShot=True, interval=250)
+        # redetect once typing has paused for a second (every later page refits on new plateaus),
+        # or at once on Return / leaving the field
+        self._timer = QTimer(self, singleShot=True, interval=1000)
         self._timer.timeout.connect(self._detect)
-        ui.toleranceSpin.valueChanged.connect(self._timer.start)
-        ui.minLengthSpin.valueChanged.connect(self._timer.start)
+        for spin in (ui.toleranceSpin, ui.minLengthSpin):
+            spin.valueChanged.connect(self._timer.start)
+            spin.editingFinished.connect(self._detect_now)
         ui.continueButton.clicked.connect(self.finished)
         self.refresh()
 
@@ -165,6 +167,11 @@ class PlateausPage(QWidget):
             self._detect()
         else:
             self._show()
+
+    def _detect_now(self):
+        if self._timer.isActive():
+            self._timer.stop()
+            self._detect()
 
     def _detect(self):
         sm = self.state_manager

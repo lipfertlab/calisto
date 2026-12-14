@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QLabel, QListWidgetItem, QMessageBox, QSizePolicy
 from .pages.data import DataPage
 from .pages.plateaus import PlateausPage
 from .pages.forces import ForcesPage
+from .pages.master import MasterPage
 from .pages.noise import NoisePage
 from .pages.offsets import OffsetsPage
 from .pages.rotation import RotationPage
@@ -35,7 +36,7 @@ SECTIONS = [
     ("Calibrate", [
         ("noise", "Noise test", "AudioVolumeHigh", None),
         ("forces", "Forces per bead", "InputGaming", None),
-        ("master", "Master curve", "DocumentProperties", "force_calibration_curve_button_clicked"),
+        ("master", "Master curve", "DocumentProperties", None),
     ]),
     ("Legacy", [
         ("hub", "Old controls", "Computer", None),
@@ -319,6 +320,8 @@ class MainWindow(QObject):
         self.forces_page = ForcesPage(self.state_manager, self.undo_stack)
         self.forces_page.finished.connect(lambda: self.go_to("master"))
         self._set_page("forces", self.forces_page)
+        self.master_page = MasterPage(self.state_manager, self.undo_stack)
+        self._set_page("master", self.master_page)
         for key in STEP_CONTROLS:
             self._set_page(key, self._controls_page(key))
         self.go_to("plateaus")

@@ -71,6 +71,30 @@ def is_trace_stable(trace, method, min_averaged=MIN_AVERAGED_VALUES):
     return Stability(True, alpha, int(m[-1]), N // int(m[-1]))
 
 
+def plateau_bounds(plateaus):
+    """First and last sample of every plateau: identifies the plateaus a noise-test result belongs to."""
+    return np.array([[int(p[0]), int(p[-1])] if len(p) else [-1, -1] for p in plateaus], dtype=int).reshape(-1, 2)
+
+
+def current_stability(state_manager):
+    """The stored noise-test result if it belongs to the current magnetic beads and plateaus, else None.
+
+    The plateaus can change (tolerance, minimum length, hand edits) before the noise test has been rerun;
+    a result of other plateaus must not be read, even when the number of plateaus happens to match.
+    """
+    s = state_manager.get_state("stability")
+    plateaus = state_manager.get_state("plateaus")
+    specs = state_manager.get_state("bead_specs")
+    if s is None or plateaus is None or specs is None:
+        return None
+    n_magnetic = int((specs["Type"] == BeadType.MAGNETIC).sum())
+    if s["stable"].shape != (n_magnetic, len(plateaus)):
+        return None
+    if "bounds" in s and not np.array_equal(s["bounds"], plateau_bounds(plateaus)):  # sessions saved before have none
+        return None
+    return s
+
+
 def plateau_traces(bead_pos, axis, plateau, pid, types, use, inclusion, reference_clean=None):
     """Traces of one plateau along `axis` (samples x beads) minus the reference trace the force fits subtract.
 
@@ -101,7 +125,7 @@ def run_noise_test(method, bead_pos, axis, plateaus, types, use, inclusion, refe
     magnetic = np.flatnonzero(np.asarray(types) == BeadType.MAGNETIC)
     shape = (len(magnetic), len(plateaus))
     out = {"method": method, "stable": np.zeros(shape, bool), "alpha": np.full(shape, np.nan),
-           "tau": np.full(shape, np.nan), "n_averaged": np.zeros(shape, int)}
+           "tau": np.full(shape, np.nan), "n_averaged": np.zeros(shape, int), "bounds": plateau_bounds(plateaus)}
     for pid, pl in enumerate(plateaus):
         traces, _ = plateau_traces(bead_pos, axis, pl, pid, types, use, inclusion, reference_clean)
         for rid, bid in enumerate(magnetic):

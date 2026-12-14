@@ -11,6 +11,79 @@ import yaml
 from pathlib import Path
 import pandas as pd
 
+def _plateau_key(bead_pos, pl):
+    samples = np.arange(bead_pos.shape[0])[pl]  # plateaus are index arrays or slices
+    return int(samples[0]), int(samples[-1]), len(samples)
+
+
+def _build_key(bead_pos, zmag_pos, reference_clean, offsets, refmask, include, options):
+    """What a newly built plateau measurement depends on (besides its samples)."""
+    return (id(bead_pos), id(zmag_pos), id(reference_clean), offsets.tobytes(), refmask.tobytes(),
+            include[refmask].tobytes(), options)
+
+
+def _build_one(bead_pos, pl, zmag_pos, reference_clean, offsets, refmask, include_pid, options):
+    """One plateau's MultiBeadMeasurement with the reference subtracted (pure; also runs in a worker)."""
+    allBeads = np.arange(bead_pos.shape[1])
+    # Advanced indexing owns only this plateau, leaving raw data untouched.
+    traces = bead_pos[pl].transpose(1, 2, 0)
+    if np.shares_memory(traces, bead_pos):
+        traces = traces.copy()
+    if reference_clean is not None:
+        clean_beads, clean = reference_clean
+        traces[clean_beads] = clean[pl].transpose(1, 2, 0)
+    traces[:, 2, :] -= offsets[:, None]
+    m = MultiBeadMeasurement(
+        options[0], zmag_pos[pl].mean(), 0.0, options[1], traces,
+        allBeads, allBeads[refmask], bead_radius=options[2], kT=options[3],
+    )
+    for bid in allBeads:
+        m[bid].good = bool(include_pid[bid])
+    m.subtract_reference()
+    m.revision = 0
+    return m
+
+
+def measurement_job(state_manager):
+    """Arguments for build_measurements when prepare_multibeadmeasurement would build plateaus from the
+    traces (new data, new plateaus), else None. Lets the pages do that slow part in a worker."""
+    sm = state_manager
+    plateaus, bead_pos, specs = sm.get_state("plateaus"), sm.get_state("bead_pos"), sm.get_state("bead_specs")
+    if plateaus is None or bead_pos is None or specs is None or sm.get_state("mag_pos") is None:
+        return None
+    previous = getattr(sm, "_measurement_inputs", None)
+    if (sm.get_state("measurements") is not None and previous is not None
+            and previous[0][1] is plateaus and previous[0][0] is bead_pos and previous[0][2] is sm.get_state("mag_pos")
+            and previous[0][3] is sm.get_state("reference_clean")
+            and previous[5] == getattr(sm, "_measurement_source_revision", 0)):
+        return None  # same sources: prepare only updates in place, which is fast
+    types = specs["Type"].to_numpy()
+    refmask = types == BeadType.REFERENCE
+    if not refmask.any():
+        return None
+    offsets = np.nan_to_num(specs["Offset"].to_numpy(dtype=float))
+    include = sm.get_state("inclusion") & specs["Include"].to_numpy()[:, None]
+    options = (sm.get_state("fsample"), sm.get_state("axis"), sm.get_state("bead_radius"),
+               1.3806503e-2 * sm.get_state("temperature"))
+    if None in options[:3] or include.shape[1] != len(plateaus):
+        return None
+    return (bead_pos, plateaus, sm.get_state("mag_pos"), sm.get_state("reference_clean"), offsets,
+            refmask, include, options)
+
+
+def build_measurements(bead_pos, plateaus, zmag_pos, reference_clean, offsets, refmask, include, options):
+    """Build every plateau's measurement (worker job; the arguments come from measurement_job)."""
+    key = _build_key(bead_pos, zmag_pos, reference_clean, offsets, refmask, include, options)
+    return {(key, _plateau_key(bead_pos, pl)): _build_one(bead_pos, pl, zmag_pos, reference_clean, offsets,
+                                                          refmask, include[:, pid], options)
+            for pid, pl in enumerate(plateaus)}
+
+
+def store_built_measurements(state_manager, built):
+    """Hand measurements built in a worker to the next prepare_multibeadmeasurement (GUI thread)."""
+    state_manager._built_measurements = {**getattr(state_manager, "_built_measurements", {}), **built}
+
+
 def prepare_multibeadmeasurement(state_manager):
 
     measurements = state_manager.get_state("measurements")
@@ -80,9 +153,10 @@ def prepare_multibeadmeasurement(state_manager):
                        and np.array_equal(previous[1], types) and np.array_equal(previous[2], offsets)
                        and previous[4] == options and len(previous[0][1]) == len(measurements)
                        and np.array_equal(previous[3][refmask], include[refmask]))
-        samples = lambda pl: np.arange(bead_pos.shape[0])[pl]  # plateaus are index arrays or slices
-        key = lambda pl: (int(samples(pl)[0]), int(samples(pl)[-1]), len(samples(pl)))
+        key = lambda pl: _plateau_key(bead_pos, pl)
         kept = {key(pl): m for pl, m in zip(previous[0][1], measurements)} if same_inputs else {}
+        built = getattr(state_manager, "_built_measurements", {})  # from build_measurements in a worker
+        build_key = _build_key(bead_pos, zmag_pos, reference_clean, offsets, refmask, include, options)
         measurements = []
         for pid, pl in enumerate(plateaus):
             m = kept.get(key(pl))
@@ -96,23 +170,13 @@ def prepare_multibeadmeasurement(state_manager):
                 m.revision = getattr(m, "revision", 0) + 1
                 measurements.append(m)
                 continue
-            # Advanced indexing owns only this plateau, leaving raw data untouched.
-            traces = bead_pos[pl].transpose(1, 2, 0)
-            if np.shares_memory(traces, bead_pos):
-                traces = traces.copy()
-            if reference_clean is not None:
-                clean_beads, clean = reference_clean
-                traces[clean_beads] = clean[pl].transpose(1, 2, 0)
-            traces[:, 2, :] -= offsets[:, None]
-            m = MultiBeadMeasurement(
-                options[0], zmag_pos[pl].mean(), 0.0, options[1], traces,
-                allBeads, refbeads, bead_radius=options[2], kT=options[3],
-            )
+            m = built.get((build_key, key(pl)))
+            if m is None:
+                m = _build_one(bead_pos, pl, zmag_pos, reference_clean, offsets, refmask, include[:, pid], options)
             for bid in allBeads:
                 m[bid].good = bool(include[bid, pid])
-            m.subtract_reference()
-            m.revision = 0
             measurements.append(m)
+        state_manager._built_measurements = {}
         state_manager.set_state("measurements", measurements)
     state_manager._measurement_inputs = (sources, types, offsets, include.copy(), options, source_revision,
                                          getattr(state_manager, "_measurement_data_revision", 0))
@@ -165,10 +229,11 @@ def bead_force_curve(plateaus, methods=FORCE_METHODS):
 
 def _noise_test(state_manager, bid, pid):
     """Noise-test result of magnetic bead `bid` at plateau `pid` (state "stability" is indexed by magnetic rank)."""
-    stability = state_manager.get_state("stability")
+    from .noisestability_engine import current_stability
+    stability = current_stability(state_manager)
     magnetic = np.flatnonzero((state_manager.get_state("bead_specs")["Type"] == BeadType.MAGNETIC).to_numpy())
     rid = int(np.searchsorted(magnetic, bid))
-    if stability is None or stability["stable"].shape[0] != magnetic.size:
+    if stability is None:
         return {"noise_test": None, "noise_alpha": np.nan}
     return {"noise_test": stability["method"], "noise_stable": bool(stability["stable"][rid, pid]),
             "noise_alpha": stability["alpha"][rid, pid]}
@@ -247,14 +312,16 @@ def _fit_curves(magpos, extension, force, usable, temp):
     return out
 
 
-def bead_curve(plateaus, use, cv, temp):
+def bead_curve(plateaus, use, cv, temp, cancelled=lambda: False):
     """Everything the Forces per bead page shows for one bead (plain inputs; runs in a worker).
 
     plateaus: list of (mag_pos, SingleBeadMeasurement), every plateau of the bead; use: which of them
     enter the curve (plateau ticks). Excluded plateaus are fitted and returned too, so they can be shown.
     Curve fits use the plateaus in use with finite F > 0; the gamma check counts the plateaus in use.
     """
-    parallel_fits.fill_caches([bead for _, bead in plateaus])  # plateaus fitted in parallel processes
+    parallel_fits.fill_caches([bead for _, bead in plateaus], cancelled=cancelled)  # in parallel processes
+    if cancelled():
+        return None
     magpos, extension, forces, failures = bead_force_curve(plateaus)
     use = np.asarray(use, bool)
     fits = {}
@@ -428,6 +495,26 @@ def _write_calibration_yaml(path, method, fitmodel, fitparams, params, curves, c
         }
     with open(path, "w") as f:
         yaml.safe_dump(out, f, sort_keys=False, default_flow_style=None, width=120)
+
+
+class StateSnapshot:
+    """Read-only copy of the state for a worker: get_state as on the StateManager; set_state stays local.
+
+    Taken on the GUI thread after prepare_multibeadmeasurement, so a prepare inside the worker reuses the
+    same measurements without rebuilding them.
+    """
+
+    def __init__(self, state_manager):
+        self._state = dict(state_manager._state)
+        for name in ("_measurement_inputs", "_measurement_source_revision", "_measurement_data_revision"):
+            if hasattr(state_manager, name):
+                setattr(self, name, getattr(state_manager, name))
+
+    def get_state(self, key, default=None):
+        return self._state.get(key, default)
+
+    def set_state(self, key, value):
+        self._state[key] = value
 
 
 def export_all_bead_data(path, state_manager):
@@ -666,3 +753,78 @@ def master_curve_uncertainty(df, model, force_ub=None, n_grid=50):
         params_rows.append(row)
     return pd.DataFrame(params_rows), curves, pd.DataFrame(bead_rows)
 
+
+
+MASTER_MODELS = ("Double Exponential", "Single Exponential")
+THIS_SESSION = "This session"
+
+
+def master_analysis(own, ext, checks, force_ub, cancelled=lambda: False):
+    """Everything the Master curve page shows, for both models and all methods (plain data; runs in a worker).
+
+    own: per-plateau table of this session (export_all_bead_data); ext: imported plateaus or None;
+    checks: gamma checks of this session's beads. Same statistics as the export (master_curve_uncertainty,
+    scale_factors). A method with fewer than 3 beads is still fitted, without jackknife or cross-validation.
+    Returns {"plateaus": table of all plateaus (column "Sample"), model: {"params", "curves", "beads",
+    "scales", "fitparams" (method -> list as stored in "master_curve_params"), "pearson" (method -> r)}}.
+    """
+    from . import fit_engine as fit
+    own = own.copy()
+    own.insert(0, "Sample", THIS_SESSION)
+    plateaus = own if ext is None or not len(ext) else pd.concat([own, ext], ignore_index=True)
+    out = {"plateaus": plateaus}
+    used = plateaus[plateaus["Exclusion"] == ""]
+    for model in MASTER_MODELS:
+        if cancelled():
+            return None
+        params, curves, per_bead = master_curve_uncertainty(plateaus, model, force_ub)
+        fitparams, done = {}, set(params["Method"]) if len(params) else set()
+        rows = [] if not len(params) else [r for _, r in params.iterrows()]
+        for method in FORCE_METHODS:
+            f = used[f"Force_{method}"]
+            keep = f.notna() & (f > 0) & ((f < force_ub) if force_ub is not None else True)
+            x, y = used.loc[keep, "Magnet_Position"].to_numpy(float), f[keep].to_numpy(float)
+            if len(x) < 4:
+                continue
+            if method in done:
+                row = next(r for r in rows if r["Method"] == method)
+                p = {k: row[k] for k in ("Fmax", "l1", "l2", "c") if k in row and pd.notna(row[k])}
+            else:  # fewer than 3 beads: the fit alone
+                try:
+                    p, _ = _fit_master(model, x, y)
+                except Exception:
+                    continue
+            values = [p["Fmax"], p["l1"]] + ([p["l2"], p["c"]] if model == "Double Exponential" else [])
+            aicc = fit.info_criteria(y, master_curve(model, values)(x), len(values))["AICc"]
+            fitparams[method] = values + [aicc]
+        master = {m: master_curve(model, p) for m, p in fitparams.items()}
+        scales = scale_factors(own, master, checks) if master else pd.DataFrame()
+        pearson = {}
+        for method in master:
+            if f"Scale_{method}" not in scales:
+                continue
+            s, v = scales[f"Scale_{method}"].to_numpy(float), scales[f"Rel_Volume_{method}"].to_numpy(float)
+            ok = np.isfinite(s) & np.isfinite(v)
+            pearson[method] = float(np.corrcoef(s[ok], v[ok])[0, 1]) if ok.sum() > 2 else np.nan
+        out[model] = {"params": params, "curves": curves, "beads": per_bead, "scales": scales,
+                      "fitparams": fitparams, "pearson": pearson}
+    return out
+
+
+def remove_force_calibration_sample(state_manager, sample):
+    """Remove an imported sample (by its "Sample" name) from the master-curve data."""
+    ext = state_manager.get_state("ext_plateaus")
+    if ext is None:
+        return
+    ext = ext[ext["Sample"] != sample].reset_index(drop=True)
+    if len(ext):
+        state_manager.set_state("ext_plateaus", ext)
+        state_manager.set_state("ext_mag_pos", ext["Magnet_Position"].to_numpy(float))
+        state_manager.set_state("ext_forces", {m: ext[[f"Force_{m}", f"Force_Error_{m}"]].to_numpy(float)
+                                               for m in ("PSD", "AV", "HV")})
+    else:
+        for key in ("ext_plateaus", "ext_mag_pos", "ext_forces"):
+            state_manager.delete_state(key)
+    files = state_manager.get_state("data_files") or {}
+    state_manager.set_state("data_files", {r: v for r, v in files.items()
+                                           if not (r.startswith("import_") and Path(v["path"]).stem == sample)})

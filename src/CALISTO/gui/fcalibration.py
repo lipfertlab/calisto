@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QTimer
 from .traceplotter import TracePlotterWindow
 from .offset import OffsetPlotterWindow
-from .mastercurve import MasterCurvePlotterWindow
 from .magposplotter import MagPosPlotterWindow
 from .worker import WorkerManager
 
@@ -28,7 +27,8 @@ import sys
 
 from ..engines.engine import FileType, BeadType
 from ..engines import fcalibration_engine as engine
-from ..engines.calibration_engine import prepare_multibeadmeasurement, precompute_fits
+from ..engines.calibration_engine import precompute_fits
+from .pages.common import measurements_or_build
 import numpy as np
 
 
@@ -70,7 +70,6 @@ class FCWindow(QWidget):
         self.traceplotter = None
         self.magposplotter = None
         self.offsetplotter = None
-        self.master_curve_plotter = None
 
     def create_leftcol(self):
         col = QGroupBox()
@@ -595,9 +594,7 @@ class FCWindow(QWidget):
         self.window().go_to("forces")
 
     def force_calibration_curve_button_clicked(self):
-        # Don't prepare measurements here - MasterCurvePlotterWindow handles it asynchronously
-        self.master_curve_plotter = MasterCurvePlotterWindow(self, self.state_manager)
-        self._present("master", self.master_curve_plotter)
+        self.window().go_to("master")
 
     def identify_stable_regions_button_clicked(self):
         self.window().go_to("noise")
@@ -758,10 +755,12 @@ class FCWindow(QWidget):
         if sm.get_state("axis") == 2 and not need_ext:
             return  # z fits would be redone after the offsets change z
         try:
-            measurements = prepare_multibeadmeasurement(sm)
+            measurements = measurements_or_build(sm, self.worker_manager, self._precompute_timer.start)
         except Exception as error:
             self.precompute_label.setText(f"Background fits not started: {error}")
             return
+        if measurements is None:
+            return  # built in a worker first; this runs again when that is done
         self.worker_manager.run_async(
             precompute_fits, measurements, need_ext,
             lambda: self._precompute_generation != generation,

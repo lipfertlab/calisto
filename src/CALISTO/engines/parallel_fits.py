@@ -9,6 +9,7 @@ existing code (get_force, get_forces, plateau_record) finds them there.
 import atexit
 import multiprocessing
 import os
+import threading
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 
 import numpy as np
@@ -16,6 +17,10 @@ from threadpoolctl import threadpool_limits
 
 FORCE_METHODS = ("PSD", "AV", "HV")
 _pool = None
+# fits already sent to the pool, shared by every caller that needs them: several pages ask for the same
+# beads, and a page that restarts must not send them again (that piled up work without limit)
+_inflight = {}   # key -> [future, number of callers waiting]
+_inflight_lock = threading.RLock()  # re-entrant: a done callback can run at once, inside the lock
 
 
 def limit_blas_threads():
@@ -84,10 +89,19 @@ def fill_caches(beads, need_ext=True, progress=None, cancelled=lambda: False):
         return 0
     jobs.sort(key=lambda job: -job[0].trace.shape[1])  # longest first packs the workers best
     pool = _pool_executor()
-    pending = {}
-    for bead, ext, methods in jobs:
-        future = pool.submit(_fit_bead, bead, ext, methods)
-        pending[future] = (bead, bead.trace, (bead.fs, bead.ax, bead.radius, bead.kT))
+    pending, keys = {}, {}
+    with _inflight_lock:
+        for bead, ext, methods in jobs:
+            settings = (bead.fs, bead.ax, bead.radius, bead.kT)
+            key = (id(bead), id(bead.trace), settings, ext, methods)
+            entry = _inflight.get(key)
+            if entry is None or entry[0].cancelled():
+                future = pool.submit(_fit_bead, bead, ext, methods)
+                entry = _inflight[key] = [future, 0]
+                future.add_done_callback(lambda f, key=key: _forget(key, f))
+            entry[1] += 1
+            pending[entry[0]] = (bead, bead.trace, settings)
+            keys[entry[0]] = key
     done = 0
     try:
         while pending:
@@ -96,6 +110,9 @@ def fill_caches(beads, need_ext=True, progress=None, cancelled=lambda: False):
                 break
             for future in finished:
                 bead, trace, settings = pending.pop(future)
+                _release(keys[future], cancel=False)
+                if future.cancelled():
+                    continue
                 ext, eom, eom_options = future.result()
                 done += 1
                 if (bead.fs, bead.ax, bead.radius, bead.kT) != settings:
@@ -113,6 +130,22 @@ def fill_caches(beads, need_ext=True, progress=None, cancelled=lambda: False):
             if progress and finished:
                 progress(done, total)
     finally:
-        for future in pending:
-            future.cancel()
+        for future in pending:  # cancel only what no other caller still waits for
+            _release(keys[future], cancel=True)
     return done
+
+
+def _forget(key, future):
+    with _inflight_lock:
+        if key in _inflight and _inflight[key][0] is future:
+            del _inflight[key]
+
+
+def _release(key, cancel):
+    with _inflight_lock:
+        entry = _inflight.get(key)
+        if entry is None:
+            return
+        entry[1] -= 1
+        if cancel and entry[1] <= 0:
+            entry[0].cancel()

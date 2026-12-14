@@ -139,10 +139,14 @@ class ReferenceDrift:
     note: str = ""
 
 
-def assess(pos, fs, reference_beads, tau_max, mask=True):
-    """Drift of every reference bead and the suggested selection."""
+def assess(pos, fs, reference_beads, tau_max, mask=True, masked=None):
+    """Drift of every reference bead and the suggested selection.
+
+    masked: (clean, masks) of masked_positions for these beads and mask setting, when already known
+    (it depends on the traces only, not on tau_max), else they are computed here.
+    """
     beads = np.asarray(reference_beads, dtype=int)
-    clean, masks = masked_positions(pos, fs, beads, mask)
+    clean, masks = masked if masked is not None else masked_positions(pos, fs, beads, mask)
     n = len(beads)
     ms = tau_windows(clean.shape[0], fs, tau_max)
     taus = ms / fs

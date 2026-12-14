@@ -167,9 +167,8 @@ class NoisePage(QWidget):
         s = self.results.get(self.method())
         if s is not None:
             return s
-        s = self.state_manager.get_state("stability")
-        plateaus = self.state_manager.get_state("plateaus") or []
-        if s is not None and s.get("method") == self.method() and s["stable"].shape == (len(self._magnetic()), len(plateaus)):
+        s = ne.current_stability(self.state_manager)
+        if s is not None and s.get("method") == self.method():
             return s
         return None
 
@@ -202,8 +201,7 @@ class NoisePage(QWidget):
     def _use_result(self):
         """Store the shown method's result; on the first result for these plateaus, apply its verdicts."""
         s = self.results[self.method()]
-        previous = self.state_manager.get_state("stability")
-        first = previous is None or previous["stable"].shape != s["stable"].shape
+        first = ne.current_stability(self.state_manager) is None  # none yet, or of other plateaus
         self._applying = True
         try:
             self.state_manager.set_state("stability", s)
@@ -269,15 +267,26 @@ class NoisePage(QWidget):
     def _n_plateaus(self):
         return len(self.state_manager.get_state("plateaus") or [])
 
-    def summary(self, row, pid):
+    def _plateau_positions(self):
+        """Mean magnet position of every plateau, computed once per plateau set (the table asks per cell)."""
+        sm = self.state_manager
+        plateaus, mag = sm.get_state("plateaus"), sm.get_state("mag_pos")
+        key = (id(plateaus), id(mag))
+        if getattr(self, "_positions_key", None) != key:
+            self._positions_key = key
+            self._positions = (None if plateaus is None or mag is None
+                               else np.array([float(np.mean(mag[pl])) for pl in plateaus]))
+        return self._positions
+
+    def summary(self, row, pid, s=None):
         """One line on a cell: bead, plateau, magnet position and the noise test's verdict."""
         loc = QLocale()
         bead = int(self._magnetic()[row])
         head = f"Bead {bead + 1}, plateau {pid + 1}"
-        mag = self.state_manager.get_state("mag_pos")
-        if mag is not None:
-            head += f" ({loc.toString(float(np.mean(mag[self.state_manager.get_state('plateaus')[pid]])), 'f', 2)} mm)"
-        s = self.stability()
+        positions = self._plateau_positions()
+        if positions is not None and pid < len(positions):
+            head += f" ({loc.toString(float(positions[pid]), 'f', 2)} mm)"
+        s = self.stability() if s is None else s
         if s is None:
             return head + (": noise test running…" if self._inputs is not None else "")
         a, tau, n = s["alpha"][row, pid], s["tau"][row, pid], s["n_averaged"][row, pid]
@@ -334,8 +343,9 @@ class NoisePage(QWidget):
         faded = QPalette().color(QPalette.ColorRole.PlaceholderText)
         for pid in range(n):
             label = f"Plateau {pid + 1}"
-            if mag is not None:
-                label += f"\n{loc.toString(float(np.mean(mag[plateaus[pid]])), 'f', 2)} mm"
+            positions = self._plateau_positions()
+            if positions is not None:
+                label += f"\n{loc.toString(float(positions[pid]), 'f', 2)} mm"
             table.setHorizontalHeaderItem(pid, QTableWidgetItem(label))
         if n:
             table.setHorizontalHeaderItem(n, QTableWidgetItem("Included"))
@@ -364,7 +374,7 @@ class NoisePage(QWidget):
                         text += " ✎"  # the user's choice differs from the test
                 item.setText(text)
                 item.setCheckState(Qt.CheckState.Checked if include else Qt.CheckState.Unchecked)
-                item.setToolTip(self.summary(row, pid) + (" · changed by you" if text.endswith("✎") else "")
+                item.setToolTip(self.summary(row, pid, s) + (" · changed by you" if text.endswith("✎") else "")
                                 + ("" if in_use else " · bead excluded, so no plateau is used"))
             if n:
                 total = table.item(row, n)

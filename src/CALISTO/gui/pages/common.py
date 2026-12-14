@@ -347,3 +347,78 @@ class PlotPanel(QWidget):
         for plot in self.plots:
             vb = plot.getViewBox()
             vb.setMouseMode(vb.RectMode if on else vb.PanMode)
+
+
+def measurements_or_build(state_manager, worker_manager, retry):
+    """The plateau measurements if they can be had quickly, else None after starting their build in a worker.
+
+    Building them from the traces (new data, new plateaus) takes seconds; it must not run on the GUI thread.
+    When the build is done, `retry` is called and prepare_multibeadmeasurement uses the built measurements.
+    """
+    from ...engines import calibration_engine as ce
+    job = ce.measurement_job(state_manager)
+    if job is None:
+        return ce.prepare_multibeadmeasurement(state_manager)
+    key = tuple(id(a) for a in job[:4]) + (job[4].tobytes(), job[6].tobytes(), job[7], len(job[1]))
+    # built in the worker: assemble (fast); or the build failed: let prepare raise the error for the caller
+    if key in (getattr(state_manager, "_measurement_built", None), getattr(state_manager, "_measurement_failed", None)):
+        return ce.prepare_multibeadmeasurement(state_manager)
+    building = getattr(state_manager, "_measurement_build", None)
+    if building != key:  # one build per input set, shared by every page that asks
+        state_manager._measurement_build = key
+        retries = state_manager.__dict__.setdefault("_measurement_retries", [])  # every waiting page, kept
+
+        def done(built):
+            if getattr(state_manager, "_measurement_build", None) == key:
+                ce.store_built_measurements(state_manager, built)
+                state_manager._measurement_build, state_manager._measurement_built = None, key
+                for callback in list(retries):
+                    callback()
+
+        worker_manager.run_async(ce.build_measurements, *job, on_result=done,
+                                 on_error=lambda msg, _tb: _build_failed(state_manager, key, retries))
+    retries = state_manager.__dict__.setdefault("_measurement_retries", [])
+    if retry not in retries:
+        retries.append(retry)
+    return None
+
+
+def _build_failed(state_manager, key, retries):
+    """After a failed build the callers run prepare themselves once, which raises the error they report."""
+    if getattr(state_manager, "_measurement_build", None) == key:
+        state_manager._measurement_build, state_manager._measurement_failed = None, key
+        for callback in list(retries):
+            callback()
+
+
+def on_screen(page):
+    """False while `page` sits on a page of the main window that is not shown (a stack's other page).
+
+    Pages that refit on every change do that work only when they are looked at; otherwise changes made
+    elsewhere (each plateau tick on the Noise test page) would start refits nobody sees, and they piled up.
+    """
+    from PySide6.QtWidgets import QStackedWidget
+    child, parent = page, page.parentWidget()
+    while parent is not None:
+        if isinstance(parent, QStackedWidget) and parent.currentWidget() is not child:
+            return False
+        child, parent = parent, parent.parentWidget()
+    return True
+
+
+def fit_table_height(table):
+    """Fix a small read-only table's height to its rows, so it neither scrolls nor takes extra space."""
+    from PySide6.QtWidgets import QSizePolicy
+    table.verticalHeader().setDefaultSectionSize(table.fontMetrics().height() + 6)  # compact rows
+    height = table.horizontalHeader().sizeHint().height() if not table.horizontalHeader().isHidden() else 0
+    height += sum(table.rowHeight(r) for r in range(table.rowCount())) + 2 * table.frameWidth()
+    table.setFixedHeight(height)
+    table.setSizePolicy(table.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Fixed)
+
+
+def shrinkable_list(view, rows=2):
+    """A list that takes the inspector's spare height and gives it up first when the window is short:
+    it shrinks down to `rows` rows (it scrolls) before the inspector itself would need to scroll."""
+    from PySide6.QtWidgets import QSizePolicy
+    view.setMinimumHeight(rows * view.fontMetrics().height() + 2 * view.frameWidth() + 6)
+    view.setSizePolicy(view.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Ignored)
