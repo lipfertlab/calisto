@@ -63,6 +63,7 @@ class SettingsEdit(QUndoCommand):
 
 
 class MasterPage(QWidget):
+    inspect = Signal(int, int)  # bead, plateau: show it on the Noise test page (click a point)
     finished = Signal()  # kept for the window's page interface; this is the last step
 
     def __init__(self, state_manager, undo_stack=None, parent=None):
@@ -587,8 +588,14 @@ class MasterPage(QWidget):
                                        bottom=np.nan_to_num(err[mask]), beam=0, pen=pg.mkPen(c, width=1))
                 self.master_plot.addItem(bars)
                 bars.setLogMode(False, True)
-                self.master_plot.plot(x[mask], f[mask], pen=None, symbol=self._symbol(sample), symbolSize=size,
-                                      symbolPen=pg.mkPen(text if mine else c, width=1), symbolBrush=c)
+                item = self.master_plot.plot(x[mask], f[mask], pen=None, symbol=self._symbol(sample),
+                                             symbolSize=size, symbolPen=pg.mkPen(text if mine else c, width=1),
+                                             symbolBrush=c)
+                if sample == ce.THIS_SESSION and "Plateau" in pts:  # imported samples have no traces here
+                    plateau = pts["Plateau"].to_numpy(int)[mask] - 1
+                    item.sigPointsClicked.connect(
+                        lambda _i, points, _e, b=int(bead), p=plateau, xs=x[mask]: len(points) and self.inspect.emit(
+                            b, int(p[int(np.nanargmin(np.abs(xs - points[0].pos().x())))])))
         if self.ui.unfilteredCheck.isChecked():  # the points the unfiltered curve adds: ✕ in bead colour
             rejected = df[(df["Exclusion"] == "noise") & (df[f"Force_{method}"] > 0)]
             for (sample, bead), pts in rejected.groupby(["Sample", "#Bead_ID"], sort=False):

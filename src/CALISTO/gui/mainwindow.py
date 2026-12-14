@@ -273,6 +273,11 @@ class MainWindow(QObject):
         self.window.stepList.blockSignals(False)
         self.window.pages.setCurrentIndex(self.steps[key])
 
+    def _inspect(self, bead, plateau):
+        """Show one plateau (traces, noise, fits) on the Noise test page."""
+        self.go_to("noise")
+        self.noise_page.show_plateau(bead, plateau)
+
     def go_to(self, key):
         self.window.stepList.setCurrentRow(self.rows[key])
 
@@ -322,6 +327,8 @@ class MainWindow(QObject):
         self._set_page("forces", self.forces_page)
         self.master_page = MasterPage(self.state_manager, self.undo_stack)
         self._set_page("master", self.master_page)
+        for page in (self.forces_page, self.master_page):
+            page.inspect.connect(self._inspect)
         for key in STEP_CONTROLS:
             self._set_page(key, self._controls_page(key))
         self.go_to("plateaus")

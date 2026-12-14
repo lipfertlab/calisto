@@ -60,6 +60,7 @@ class BeadUseEdit(QUndoCommand):
 
 
 class ForcesPage(QWidget):
+    inspect = Signal(int, int)  # bead, plateau: show it on the Noise test page
     finished = Signal()  # user is done here: go to the next step
 
     def __init__(self, state_manager, undo_stack=None, parent=None):
@@ -153,6 +154,9 @@ class ForcesPage(QWidget):
         ui.useCheck.toggled.connect(lambda on: not self._applying and self.selected is not None
                                     and self.set_use(self.selected, on))
         ui.failList.currentRowChanged.connect(self._failure_selected)
+        ui.failList.itemActivated.connect(lambda _item: self._inspect_point())  # double-click or Return
+        ui.inspectButton.clicked.connect(self._inspect_point)
+        ui.inspectButton.setEnabled(False)
         ui.continueButton.clicked.connect(self.finished)
 
         self._refresh_timer = QTimer(self, singleShot=True, interval=300)
@@ -389,6 +393,7 @@ class ForcesPage(QWidget):
         bead = int(self._magnetic()[rows[0].row()]) if rows else None
         if bead != self.selected:
             self.selected, self.point = bead, None
+            self.ui.inspectButton.setEnabled(False)
             self._show_bead()
 
     def _show_bead(self):
@@ -474,8 +479,13 @@ class ForcesPage(QWidget):
         k = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
         self._select_point(k)
 
+    def _inspect_point(self):
+        if self.selected is not None and self.point is not None:
+            self.inspect.emit(self.selected, self.point)
+
     def _select_point(self, k):
         self.point = k
+        self.ui.inspectButton.setEnabled(k is not None)
         out = self.curves.get(self.selected)
         if k is not None and out and "forces" in out:
             loc, m = QLocale(), self.method()

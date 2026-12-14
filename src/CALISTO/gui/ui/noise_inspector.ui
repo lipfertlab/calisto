@@ -13,26 +13,6 @@
      </property>
      <layout class="QVBoxLayout" name="methodLayout">
       <item>
-       <widget class="QRadioButton" name="hadamardButton">
-        <property name="text">
-         <string>Hadamard variance</string>
-        </property>
-        <property name="toolTip">
-         <string>Accepts noise exponents α from −4 to 2; insensitive to linear drift</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QRadioButton" name="allanButton">
-        <property name="text">
-         <string>Allan variance</string>
-        </property>
-        <property name="toolTip">
-         <string>Accepts noise exponents α from −2 to 2</string>
-        </property>
-       </widget>
-      </item>
-      <item>
        <widget class="QLabel" name="methodNote">
         <property name="wordWrap">
          <bool>true</bool>
@@ -52,6 +32,36 @@
        <widget class="QLabel" name="cellLabel">
         <property name="wordWrap">
          <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QTableWidget" name="resultTable">
+        <property name="accessibleName">
+         <string>Fit results of the selected plateau per method</string>
+        </property>
+        <property name="editTriggers">
+         <set>QAbstractItemView::NoEditTriggers</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="extensionLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+        <property name="textInteractionFlags">
+         <set>Qt::TextSelectableByMouse</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="gammaLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+        <property name="textInteractionFlags">
+         <set>Qt::TextSelectableByMouse</set>
         </property>
        </widget>
       </item>
@@ -115,8 +125,7 @@
   </layout>
  </widget>
  <tabstops>
-  <tabstop>hadamardButton</tabstop>
-  <tabstop>allanButton</tabstop>
+  <tabstop>resultTable</tabstop>
   <tabstop>includeCheck</tabstop>
   <tabstop>useTestButton</tabstop>
   <tabstop>includeAllButton</tabstop>

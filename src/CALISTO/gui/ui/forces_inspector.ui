@@ -82,6 +82,16 @@
         </property>
        </widget>
       </item>
+      <item>
+       <widget class="QPushButton" name="inspectButton">
+        <property name="text">
+         <string>Inspect Plateau</string>
+        </property>
+        <property name="toolTip">
+         <string>Show the selected plateau's traces, noise and fits on the Noise test page (click a point first; double-click a failed fit opens it directly)</string>
+        </property>
+       </widget>
+      </item>
      </layout>
     </widget>
    </item>
@@ -127,6 +137,7 @@
   <tabstop>othersCheck</tabstop>
   <tabstop>useCheck</tabstop>
   <tabstop>paramTable</tabstop>
+  <tabstop>inspectButton</tabstop>
   <tabstop>failList</tabstop>
   <tabstop>continueButton</tabstop>
  </tabstops>

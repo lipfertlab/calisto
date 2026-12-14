@@ -270,7 +270,8 @@ def plateau_record(state_manager, bid, pid, method):
     if category == "noise":
         alpha = record["noise_alpha"]
         detail = f"α = {alpha:g}" if np.isfinite(alpha) else "trace too short or flat to classify"
-        exclusion = f"rejected by the {record['noise_test']} noise test ({detail})"
+        exclusion = (f"rejected by the noise test ({detail})" if record['noise_test'] == "trap" else
+                     f"rejected by the earlier {record['noise_test']} noise test ({detail})")
     record.update(included=not exclusion and record["status"] == "fitted", exclusion=exclusion)
 
     check = bead_gamma_check(prepare_multibeadmeasurement(state_manager), bid, state_manager)
@@ -357,7 +358,7 @@ def bead_gamma_check(measurements, bid, state_manager):
     parallel_fits.fill_caches(beads)
     xi = [bead.get_extension()["mean"] for bead in beads]
     gammas = _gammas(beads)
-    cv = state_manager.get_state("bead_radius_cv", gamma_check.DEFAULT_CV)
+    cv = state_manager.get_state("bead_radius_cv") or gamma_check.DEFAULT_CV  # stored as None until set
     use = state_manager.get_state("inclusion")[bid]
     return gamma_check.bead_check(xi, gammas, beads[0].radius, cv, use)
 
@@ -536,6 +537,7 @@ def export_all_bead_data(path, state_manager):
             extension = bead.get_extension()
             bead_data = {
                 "#Bead_ID": bead_id,
+                "Plateau": pid + 1,
                 "Magnet_Position": m.mag_pos,
                 "Included": bool(include[bead_id, pid] and bead.good),
                 "Exclusion": exclusion_category(state_manager, bead_id, pid),
@@ -828,3 +830,41 @@ def remove_force_calibration_sample(state_manager, sample):
     files = state_manager.get_state("data_files") or {}
     state_manager.set_state("data_files", {r: v for r, v in files.items()
                                            if not (r.startswith("import_") and Path(v["path"]).stem == sample)})
+
+
+def smooth_fit(method, x, fs, g, k, kT, n=400):
+    """The fitted PSD/AV/HV model (no tracking-error term, as fitted) on `n` log-spaced points over the data's
+    range, so the curve is smooth where the data are sparse. Returns (x, y)."""
+    from ..tweezepy.expressions import SMMAV, SMMHV, lansdorpPSD
+    x = np.asarray(x, dtype=float)
+    x = x[np.isfinite(x) & (x > 0)]
+    if not x.size:
+        return np.array([]), np.array([])
+    grid = np.geomspace(x.min(), x.max(), n)
+    if method == "PSD":
+        return grid, lansdorpPSD(grid, fs, g, k, 0, kT=kT)
+    return grid, (SMMAV if method == "AV" else SMMHV)(grid, 1 / fs, g, k, 0, kT=kT)
+
+
+def plateau_inspection(state_manager, bid, pid, cancelled=lambda: False):
+    """Fits of magnetic bead `bid` at plateau `pid` for the Noise test page (runs in a worker on a
+    StateSnapshot): plateau_record of every method, keyed by method, each with a smooth fitted curve
+    ("x_smooth", "y_smooth"), plus the plateau's offset. None when cancelled. Each record refits that method
+    once to keep its curves (the force values themselves come from the cached fits)."""
+    measurements = prepare_multibeadmeasurement(state_manager)
+    # the γ check needs every plateau of the bead
+    parallel_fits.fill_caches([m[bid] for m in measurements], cancelled=cancelled)
+    if cancelled():
+        return None
+    bead = measurements[pid][bid]
+    records = {}
+    for method in FORCE_METHODS:
+        try:
+            r = records[method] = plateau_record(state_manager, bid, pid, method)
+            if r.get("status") == "fitted":
+                r["x_smooth"], r["y_smooth"] = smooth_fit(method, r["x"], bead.fs, r["g"], r["k"], bead.kT)
+        except Exception as error:  # an unexpected failure of one method must not hide the others
+            records[method] = {"status": "fit failed", "reason": str(error), "method": method}
+    offset = state_manager.get_state("bead_specs")["Offset"].iloc[bid]
+    return {"bead": bid, "plateau": pid, "records": records, "offset": float(offset) if pd.notna(offset) else np.nan,
+            "n_plateaus": len(measurements)}
