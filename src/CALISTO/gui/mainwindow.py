@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QLabel, QListWidgetItem, QMessageBox, QSizePolicy
 
 from .pages.data import DataPage
 from .pages.plateaus import PlateausPage
+from .pages.noise import NoisePage
 from .pages.offsets import OffsetsPage
 from .pages.rotation import RotationPage
 from .pages.reference import ReferencePage
@@ -31,7 +32,7 @@ SECTIONS = [
         ("rotation", "Rotation test", "ViewRefresh", None),
     ]),
     ("Calibrate", [
-        ("noise", "Noise test", "AudioVolumeHigh", "identify_stable_regions_button_clicked"),
+        ("noise", "Noise test", "AudioVolumeHigh", None),
         ("forces", "Forces per bead", "InputGaming", "forces_per_bead_button_clicked"),
         ("master", "Master curve", "DocumentProperties", "force_calibration_curve_button_clicked"),
     ]),
@@ -311,6 +312,9 @@ class MainWindow(QObject):
         self.rotation_page = RotationPage(self.state_manager, self.undo_stack)
         self.rotation_page.finished.connect(lambda: self.go_to("noise"))
         self._set_page("rotation", self.rotation_page)
+        self.noise_page = NoisePage(self.state_manager, self.undo_stack)
+        self.noise_page.finished.connect(lambda: self.go_to("forces"))
+        self._set_page("noise", self.noise_page)
         for key in STEP_CONTROLS:
             self._set_page(key, self._controls_page(key))
         self.go_to("plateaus")

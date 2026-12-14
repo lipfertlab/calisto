@@ -20,7 +20,6 @@ from PySide6.QtCore import Qt, QTimer
 from .traceplotter import TracePlotterWindow
 from .offset import OffsetPlotterWindow
 from .mastercurve import MasterCurvePlotterWindow
-from .noisestability import NoiseStabilityWindow
 from .calibration import CalibrationPlotterWindow
 from .magposplotter import MagPosPlotterWindow
 from .worker import WorkerManager
@@ -74,7 +73,6 @@ class FCWindow(QWidget):
         self.offsetplotter = None
         self.forces_per_bead_plotter = None
         self.master_curve_plotter = None
-        self.noise_stability_plotter = None
 
     def create_leftcol(self):
         col = QGroupBox()
@@ -608,9 +606,7 @@ class FCWindow(QWidget):
         self._present("master", self.master_curve_plotter)
 
     def identify_stable_regions_button_clicked(self):
-
-        self.noise_stability_plotter = NoiseStabilityWindow(self, self.state_manager)
-        self._present("noise", self.noise_stability_plotter)
+        self.window().go_to("noise")
 
     def identify_suitable_reference_beads_button_clicked(self):
         go_to = getattr(self.window(), "go_to", None)  # the Reference beads page of the main window

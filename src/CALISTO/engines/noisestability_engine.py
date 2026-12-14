@@ -2,7 +2,9 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .. import tweezepy as tp
 from ..tweezepy.allanvar import m_generator, noise_id
+from .engine import BeadType
 
 # Same rule as the original paper states before it trusts noise_id for the
 # degrees of freedom (allanvar.avar / hadamardvar.hvar: N // m > 32). With fewer
@@ -67,3 +69,74 @@ def is_trace_stable(trace, method, min_averaged=MIN_AVERAGED_VALUES):
             return Stability(False, alpha, mj, N // mj)
 
     return Stability(True, alpha, int(m[-1]), N // int(m[-1]))
+
+
+def plateau_traces(bead_pos, axis, plateau, pid, types, use, inclusion, reference_clean=None):
+    """Traces of one plateau along `axis` (samples x beads) minus the reference trace the force fits subtract.
+
+    Same reference as calibration_engine.prepare_multibeadmeasurement: the mean of the reference
+    beads in use at this plateau, with their tracking glitches interpolated when the Reference beads
+    page masks them (`reference_clean` = (bead ids, samples x those beads x 3)). Returns the traces
+    and whether a reference was subtracted (False when no reference bead is in use).
+    """
+    traces = np.array(bead_pos[plateau, :, axis], dtype=float)
+    refs = np.flatnonzero((np.asarray(types) == BeadType.REFERENCE) & np.asarray(use) & inclusion[:, pid])
+    if not refs.size:
+        return traces, False
+    ref = traces[:, refs]
+    if reference_clean is not None:
+        clean_beads, clean = reference_clean
+        column = {int(b): k for k, b in enumerate(clean_beads)}
+        for j, bid in enumerate(refs):
+            if int(bid) in column:
+                ref[:, j] = clean[plateau, column[int(bid)], axis]
+    return traces - ref.mean(axis=1, keepdims=True), True
+
+
+def run_noise_test(method, bead_pos, axis, plateaus, types, use, inclusion, reference_clean, fs):
+    """Noise test of every magnetic bead at every plateau (plain data in and out, for a worker).
+
+    Returns {"method", "stable", "alpha", "tau", "n_averaged"}, each array magnetic beads x plateaus.
+    """
+    magnetic = np.flatnonzero(np.asarray(types) == BeadType.MAGNETIC)
+    shape = (len(magnetic), len(plateaus))
+    out = {"method": method, "stable": np.zeros(shape, bool), "alpha": np.full(shape, np.nan),
+           "tau": np.full(shape, np.nan), "n_averaged": np.zeros(shape, int)}
+    for pid, pl in enumerate(plateaus):
+        traces, _ = plateau_traces(bead_pos, axis, pl, pid, types, use, inclusion, reference_clean)
+        for rid, bid in enumerate(magnetic):
+            r = is_trace_stable(traces[:, bid], method)
+            out["stable"][rid, pid], out["alpha"][rid, pid] = r.stable, r.alpha
+            out["tau"][rid, pid] = r.m / fs if fs else np.nan
+            out["n_averaged"][rid, pid] = r.n_averaged
+    return out
+
+
+def scale_detail(trace, method, fs):
+    """Diagnostics of one plateau for display: the Allan (AV) or Hadamard (HV) deviation and the noise
+    exponent at every octave scale. The test itself is is_trace_stable; this only shows its inputs.
+
+    Returns taus (s), deviation (same unit as the trace), its 1 sigma lower and upper bounds, alpha (NaN
+    where it cannot be estimated) and tested (True where the scale has more than MIN_AVERAGED_VALUES
+    averaged values). The variance and its error come from the same tweezepy estimator the force fits use
+    (Greenhall edf, Gamma-distributed variance, yerr = its standard deviation); the deviation bounds are
+    sqrt(variance ∓ yerr), the lower one clipped at 1 % of the deviation where yerr exceeds the variance 
+    (just for display purposes).
+    """
+    trace = np.asarray(trace, dtype=float)
+    if len(trace) < 8 or not np.isfinite(trace).all():
+        empty = np.array([])
+        return empty, empty, empty, empty, empty, empty.astype(bool)
+    est = (tp.HV if method == "HV" else tp.AV)(trace, fsample=fs)
+    taus, var, err = np.asarray(est.x), np.asarray(est.y), np.asarray(est.yerr)
+    dev = np.sqrt(var)
+    low = np.sqrt(np.maximum(var - err, (0.01 * dev) ** 2))
+    m = np.rint(np.asarray(taus) * fs).astype(int)
+    alpha = np.full(len(m), np.nan)
+    for i, mj in enumerate(m):
+        if len(trace) // mj >= 32:  # noise_id needs at least 32 averaged values
+            try:
+                alpha[i] = noise_id(trace, int(mj))[0]
+            except (ValueError, OverflowError):
+                pass
+    return taus, dev, low, np.sqrt(var + err), alpha, len(trace) // m > MIN_AVERAGED_VALUES
