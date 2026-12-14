@@ -32,7 +32,7 @@ MODELS = {"Double Exponential": ("F_max (pN)", "Λ (mm)", "λ (mm)", "c"),
           "Single Exponential": ("F_max (pN)", "Λ (mm)")}
 PARAM_KEYS = ("Fmax", "l1", "l2", "c")
 SAMPLE_SYMBOLS = ("o", "s", "t", "d", "star", "p", "h", "t1")  # this session first, then each imported sample
-COLUMNS = ("Sample", "ŝ", "u(ŝ)", "χ²/(N−1)", "N", "γ*/median", "Left-out RMS", "γ check")
+COLUMNS = ("Sample", "ŝ", "u(ŝ)", "χ²/(N-1)", "N", "γ*/median", "Left-out RMS", "γ check")
 SAMPLE, SCALE, SCALE_ERR, CHI2, NPTS, GSTAR, LOO, GAMMA = range(len(COLUMNS))
 INPUT_KEYS = ("bead_pos", "plateaus", "mag_pos", "axis", "bead_specs", "inclusion", "reference_clean", "fsample",
               "bead_radius", "temperature", "bead_radius_cv", "stability")
@@ -41,7 +41,7 @@ IMPORT_KEYS = ("ext_plateaus", "ext_mag_pos", "ext_forces", "data_files")
 
 def fits_job(beads, snapshot, cancelled=lambda: False):
     """Worker job: fit every plateau of every magnetic bead (cached on the measurements), then collect
-    the per-plateau table and the γ checks from a snapshot of the state. None when cancelled."""
+    the per-plateau table and the gamma checks from a snapshot of the state. None when cancelled."""
     parallel_fits.fill_caches(beads, cancelled=cancelled)
     if cancelled():
         return None
