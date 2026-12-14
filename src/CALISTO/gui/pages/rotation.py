@@ -117,7 +117,7 @@ class RotationPage(QWidget):
         self.pos_view.setXLink(item.getViewBox())
         item.getViewBox().sigResized.connect(
             lambda: self.pos_view.setGeometry(item.getViewBox().sceneBoundingRect()))
-        self.rot_legend = item.addLegend(offset=(10, 5))
+        self.rot_legend = self.rot_plot.addLegend(offset=(10, 5))
         self._restyle()
         for plot in (self.xy_plot, self.rot_plot, self.z_plot):
             for axis in ("left", "bottom", "right"):
@@ -602,8 +602,7 @@ class RotationPage(QWidget):
         self.canvas.beadTable.selectRow(magnetic.index(bead))
 
     def _restyle(self):
-        """Legend and colour-bar text in palette colours (pyqtgraph defaults to fixed grey/black)."""
-        self.rot_legend.setLabelTextColor(QPalette().color(QPalette.ColorRole.Text))
+        """Colour-bar text in palette colours (pyqtgraph defaults to fixed grey; legends: PalettePlot)."""
         for name in ("left", "right", "top", "bottom"):  # the label sits on the left axis, the values on the right
             style_axis(self.xy_colours.getAxis(name))
 

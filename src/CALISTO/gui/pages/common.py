@@ -170,6 +170,18 @@ class PalettePlot(pg.PlotWidget):
         self.setBackground(QPalette().color(QPalette.ColorRole.Base))
         for name in ("left", "bottom", "right", "top"):
             style_axis(self.getPlotItem().getAxis(name))
+        legend = self.getPlotItem().legend  # pyqtgraph draws legend text black by default
+        if legend is not None:
+            text = QPalette().color(QPalette.ColorRole.Text)
+            legend.setLabelTextColor(text)  # for labels added later
+            for _, label in legend.items:  # existing labels only redraw on setText
+                label.setText(label.text, color=text)
+
+    def addLegend(self, *args, **kwargs):
+        """Legend whose text follows the palette (also after a light/dark switch, via _recolour)."""
+        legend = self.getPlotItem().addLegend(*args, **kwargs)
+        self._recolour()
+        return legend
 
     def changeEvent(self, event):
         if event.type() == QEvent.Type.PaletteChange and self.getPlotItem() is not None:  # may come during init

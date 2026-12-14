@@ -20,7 +20,6 @@ from PySide6.QtCore import Qt, QTimer
 from .traceplotter import TracePlotterWindow
 from .offset import OffsetPlotterWindow
 from .mastercurve import MasterCurvePlotterWindow
-from .calibration import CalibrationPlotterWindow
 from .magposplotter import MagPosPlotterWindow
 from .worker import WorkerManager
 
@@ -71,7 +70,6 @@ class FCWindow(QWidget):
         self.traceplotter = None
         self.magposplotter = None
         self.offsetplotter = None
-        self.forces_per_bead_plotter = None
         self.master_curve_plotter = None
 
     def create_leftcol(self):
@@ -594,11 +592,7 @@ class FCWindow(QWidget):
         self.window().go_to("rotation")
 
     def forces_per_bead_button_clicked(self):
-        # Don't prepare measurements here - CalibrationPlotterWindow handles it asynchronously
-        self.forces_per_bead_plotter = CalibrationPlotterWindow(
-            self, self.state_manager
-        )
-        self._present("forces", self.forces_per_bead_plotter)
+        self.window().go_to("forces")
 
     def force_calibration_curve_button_clicked(self):
         # Don't prepare measurements here - MasterCurvePlotterWindow handles it asynchronously

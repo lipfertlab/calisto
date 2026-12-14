@@ -3,7 +3,7 @@
 import numpy as np
 from .engine import BeadType, MultiBeadMeasurement
 from . import parallel_fits
-from .fit_engine import wlcfunc  # re-exported: gui/calibration.py uses engine.wlcfunc
+from .fit_engine import fit_double_exp_multiplicative, fit_wlc_multiplicative, wlcfunc
 from .mtstats import mean_with_error
 from . import gamma_check
 import json
@@ -147,7 +147,7 @@ def bead_force_curve(plateaus, methods=FORCE_METHODS):
 
     plateaus: list of (mag_pos, SingleBeadMeasurement).
     A failed fit at one plateau gives NaN for that point and an entry in
-    `failures` (mag_pos, method, message); it never aborts the bead.
+    `failures` (plateau index in `plateaus`, method, message); it never aborts the bead.
     """
     parallel_fits.fill_caches([bead for _, bead in plateaus])
     magpos = np.array([mp for mp, _ in plateaus], dtype=float)
@@ -159,7 +159,7 @@ def bead_force_curve(plateaus, methods=FORCE_METHODS):
             try:
                 forces[method][k] = bead.get_force(method)
             except np.linalg.LinAlgError as error:
-                failures.append((mp, method, str(error)))
+                failures.append((k, method, str(error)))
     return magpos, extension, forces, failures
 
 
@@ -217,6 +217,69 @@ def plateau_record(state_manager, bid, pid, method):
     return record
 
 
+def _fit_curves(magpos, extension, force, usable, temp):
+    """Double-exponential fit against magnet position and WLC fit against extension of one method's points.
+
+    Returns {"dexp": {...} or None, "wlc": {...} or None, "notes": [str]}; a failed fit is a note, not an error.
+    """
+    out = {"dexp": None, "wlc": None, "notes": []}
+    n = int(usable.sum())
+    if n < 4:
+        if n or len(force):
+            out["notes"].append(f"only {n} usable point(s), no fit")
+        return out
+    x, f, xi = magpos[usable], force[usable], extension[usable]
+    try:
+        fit = fit_double_exp_multiplicative(x, f)
+        grid = np.linspace(x.min(), x.max(), 300)
+        out["dexp"] = {"x": grid, "y": two_term_exp(grid, fit["Fmax"], fit["tau_fast"], fit["tau_slow"], fit["c"]),
+                       "Fmax": fit["Fmax"], "l1": fit["tau_fast"], "l2": fit["tau_slow"], "c": fit["c"]}
+    except Exception as error:
+        out["notes"].append(f"double-exponential fit failed ({error})")
+    try:
+        Lp, Lc = fit_wlc_multiplicative(xi, f, temp)
+        grid = np.linspace(xi.min(), xi.max(), 300)
+        y = wlcfunc(grid, Lp, Lc, temp)
+        keep = (y < f.max()) & (grid > 0) & (grid < Lc)  # the WLC is defined for 0 < extension < L_c
+        out["wlc"] = {"x": grid[keep], "y": y[keep], "Lp": Lp, "Lc": Lc}
+    except Exception as error:
+        out["notes"].append(f"WLC fit failed ({error})")
+    return out
+
+
+def bead_curve(plateaus, use, cv, temp):
+    """Everything the Forces per bead page shows for one bead (plain inputs; runs in a worker).
+
+    plateaus: list of (mag_pos, SingleBeadMeasurement), every plateau of the bead; use: which of them
+    enter the curve (plateau ticks). Excluded plateaus are fitted and returned too, so they can be shown.
+    Curve fits use the plateaus in use with finite F > 0; the gamma check counts the plateaus in use.
+    """
+    parallel_fits.fill_caches([bead for _, bead in plateaus])  # plateaus fitted in parallel processes
+    magpos, extension, forces, failures = bead_force_curve(plateaus)
+    use = np.asarray(use, bool)
+    fits = {}
+    for method in FORCE_METHODS:
+        usable = usable_force_points(forces[method]) & use
+        fits[method] = _fit_curves(magpos, extension, forces[method][:, 0], usable, temp)
+    beads = [bead for _, bead in plateaus]
+    check = gamma_check.bead_check(extension, _gammas(beads), beads[0].radius, cv, use) if beads else None
+    return {"magpos": magpos, "extension": extension, "forces": forces, "failures": failures,
+            "fits": fits, "gamma": check, "use": use}
+
+
+def _gammas(beads):
+    """Friction coefficient gamma of each plateau per method (NaN where the fit failed: counts as outside)."""
+    gammas = {}
+    for method in parallel_fits.FORCE_METHODS:
+        gammas[method] = []
+        for bead in beads:
+            try:
+                gammas[method].append(bead.get_EoM_parameters(method)[1][0])
+            except np.linalg.LinAlgError:
+                gammas[method].append(np.nan)
+    return gammas
+
+
 def bead_gamma_check(measurements, bid, state_manager):
     """γ self-consistency of bead `bid` over its included plateaus (see gamma_check).
 
@@ -226,14 +289,7 @@ def bead_gamma_check(measurements, bid, state_manager):
     beads = [m[bid] for m in measurements]
     parallel_fits.fill_caches(beads)
     xi = [bead.get_extension()["mean"] for bead in beads]
-    gammas = {}
-    for method in parallel_fits.FORCE_METHODS:
-        gammas[method] = []
-        for bead in beads:
-            try:
-                gammas[method].append(bead.get_EoM_parameters(method)[1][0])
-            except np.linalg.LinAlgError:
-                gammas[method].append(np.nan)  # failed fit: counts as outside
+    gammas = _gammas(beads)
     cv = state_manager.get_state("bead_radius_cv", gamma_check.DEFAULT_CV)
     use = state_manager.get_state("inclusion")[bid]
     return gamma_check.bead_check(xi, gammas, beads[0].radius, cv, use)
