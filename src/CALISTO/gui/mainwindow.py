@@ -14,6 +14,7 @@ from .pages.plateaus import PlateausPage
 from .pages.forces import ForcesPage
 from .pages.master import MasterPage
 from .pages.noise import NoisePage
+from .pages.review import ReviewPage
 from .pages.offsets import OffsetsPage
 from .pages.rotation import RotationPage
 from .pages.reference import ReferencePage
@@ -37,6 +38,7 @@ SECTIONS = [
         ("noise", "Noise test", "AudioVolumeHigh", None),
         ("forces", "Forces per bead", "InputGaming", None),
         ("master", "Master curve", "DocumentProperties", None),
+        ("review", "Review", "DialogInformation", None),
     ]),
     ("Legacy", [
         ("hub", "Old controls", "Computer", None),
@@ -157,7 +159,7 @@ class MainWindow(QObject):
             action.setShortcut(key)
             w.menuEdit.addAction(action)
 
-        self.data_page = DataPage(state_manager)
+        self.data_page = DataPage(state_manager, self.undo_stack)
         self.data_page.ready.connect(self._data_ready)
         self._set_page("data", self.data_page)
         add_session_actions(w, w.menuFile, state_manager, self.data_page.worker_manager,
@@ -273,6 +275,12 @@ class MainWindow(QObject):
         self.window.stepList.blockSignals(False)
         self.window.pages.setCurrentIndex(self.steps[key])
 
+    def _open_review_item(self, entry):
+        if "plateau" in entry:
+            self._inspect(entry["bead"], entry["plateau"])
+        else:
+            self.go_to(entry["page"])
+
     def _inspect(self, bead, plateau):
         """Show one plateau (traces, noise, fits) on the Noise test page."""
         self.go_to("noise")
@@ -329,6 +337,10 @@ class MainWindow(QObject):
         self._set_page("master", self.master_page)
         for page in (self.forces_page, self.master_page):
             page.inspect.connect(self._inspect)
+        self.review_page = ReviewPage(self.state_manager)
+        self._set_page("review", self.review_page)
+        self.review_page.open_item.connect(self._open_review_item)
+        self.review_page.export.connect(self.master_page.export)
         for key in STEP_CONTROLS:
             self._set_page(key, self._controls_page(key))
         self.go_to("plateaus")

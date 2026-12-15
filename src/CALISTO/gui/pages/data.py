@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, QLocale, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPalette
+from PySide6.QtGui import QIcon, QPalette, QUndoStack
 from PySide6.QtWidgets import (QApplication, QFileDialog, QHeaderView, QMessageBox,
                                QTableWidgetItem, QWidget)
 
@@ -16,7 +16,7 @@ from ..richheader import RichHeaderView
 from ..uiloader import load_ui, secondary, style_header
 from ..worker import WorkerManager
 from ..plotstyle import LINE_WIDTH
-from .common import PlotPanel, build_panes
+from .common import PlotPanel, ValueEdit, build_panes, record_changes
 
 
 REQUIRED = {  # state key: what the user is told when it is missing
@@ -48,9 +48,10 @@ SURVEY_COLUMNS = [
 class DataPage(QWidget):
     ready = Signal()  # data verified and bead table prepared
 
-    def __init__(self, state_manager, parent=None):
+    def __init__(self, state_manager, undo_stack=None, parent=None):
         super().__init__(parent)
         self.state_manager = state_manager
+        self.undo_stack = undo_stack if undo_stack is not None else QUndoStack(self)
         self._survey_partial = None
         app = QApplication.instance()
         if app is not None:  # before the worker manager's wait on quit: stop the survey first
@@ -116,6 +117,15 @@ class DataPage(QWidget):
         ui.axisCombo.currentIndexChanged.connect(self._axis_changed)
         ui.continueButton.clicked.connect(self._continue)
         self._set_value("bead_radius_cv", ui.cvSpin.value() * 0.01)
+        loc = QLocale()
+        for spin, name in ((ui.radiusSpin, "Bead Radius"), (ui.cvSpin, "Radius CV"),
+                           (ui.temperatureSpin, "Temperature")):
+            record_changes(self.undo_stack, spin.valueChanged,
+                           lambda v, n=name, s=spin: f"{n} {s.specialValueText() if v == s.minimum() else loc.toString(v)}",
+                           spin.value, spin.setValue, merge=name)
+        record_changes(self.undo_stack, ui.axisCombo.currentIndexChanged,
+                       lambda i: f"Axis {ui.axisCombo.itemText(i)}", ui.axisCombo.currentIndex,
+                       ui.axisCombo.setCurrentIndex)
         self._format_changed(True)
         state_manager.stateChanged.connect(self._state_changed)
         self._state_changed(state_manager._state)
@@ -213,7 +223,21 @@ class DataPage(QWidget):
         if text in (self.NEW_SETUP, self.EDIT_SETUPS):
             self._edit_setups("new" if text == self.NEW_SETUP else self.state_manager.get_state("config_setup"))
         else:
+            before = (self.state_manager.get_state("config_setup"), self.ui.axisCombo.currentIndex())
             self._setup_changed(text)
+            after = (text, self.ui.axisCombo.currentIndex())
+            if after != before:
+                self.undo_stack.push(ValueEdit(f"Setup {text}", self._apply_setup, before, after, done=True))
+
+    def _apply_setup(self, value):
+        """Undo/redo of a setup choice: the setup (files reread for its units) and the axis it set."""
+        setup, axis = value
+        self._fill_setups(setup)
+        if setup:
+            self._setup_changed(setup)
+        else:
+            self.state_manager.delete_state("config_setup")
+        self.ui.axisCombo.setCurrentIndex(axis)
 
     def _edit_setups(self, select):
         from ...main import user_config_path
@@ -237,6 +261,13 @@ class DataPage(QWidget):
     def _setup_changed(self, setup):
         if not setup:
             return
+        before, ValueEdit.applying = ValueEdit.applying, True  # its default axis belongs to the setup's step
+        try:
+            self._change_setup(setup)
+        finally:
+            ValueEdit.applying = before
+
+    def _change_setup(self, setup):
         changed = setup != self.state_manager.get_state("config_setup")
         self.state_manager.set_state("config_setup", setup)
         if changed:

@@ -1,10 +1,13 @@
 # CALISTO — Copyright (C) 2026 Alptuğ Ulugöl and Stefanie Pritzl
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 """Pieces every step page shares: canvas + inspector layout and palette-coloured plots."""
+import time
+import zlib
+
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPalette, QPen
+from PySide6.QtGui import QColor, QIcon, QPalette, QPen, QUndoCommand
 from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QToolButton, QVBoxLayout, QWidget
 
 from ..plotstyle import AXIS_WIDTH
@@ -422,3 +425,54 @@ def shrinkable_list(view, rows=2):
     from PySide6.QtWidgets import QSizePolicy
     view.setMinimumHeight(rows * view.fontMetrics().height() + 2 * view.frameWidth() + 6)
     view.setSizePolicy(view.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Ignored)
+
+
+class ValueEdit(QUndoCommand):
+    """Undoable change of one setting. apply(value) sets it, normally through its widget, so the widget's own
+    handlers run as for a user change. Changes of the same setting within 2 s merge into one step (typing).
+    done: the change has already been made, so the first redo (on push) does nothing."""
+    applying = False  # True while a ValueEdit applies a value: widget signals then record no new step
+
+    def __init__(self, text, apply, before, after, merge=None, done=False):
+        super().__init__(text)
+        self.apply, self.before, self.after, self.merge, self._done = apply, before, after, merge, done
+        self.time = time.monotonic()
+
+    def id(self):
+        return -1 if self.merge is None else zlib.crc32(self.merge.encode()) & 0x7FFFFFFF
+
+    def mergeWith(self, other):
+        if getattr(other, "merge", None) != self.merge or other.time - self.time > 2.0:
+            return False
+        self.after, self.time = other.after, other.time
+        self.setObsolete(self.after == self.before)
+        return True
+
+    def _set(self, value):
+        before, ValueEdit.applying = ValueEdit.applying, True
+        try:
+            self.apply(value)
+        finally:
+            ValueEdit.applying = before
+
+    def redo(self):
+        if self._done:
+            self._done = False
+        else:
+            self._set(self.after)
+
+    def undo(self):
+        self._set(self.before)
+
+
+def record_changes(undo_stack, signal, text, get, set_, merge=None):
+    """Make a widget's changes undoable: each emission of `signal` pushes a ValueEdit from the previous value
+    to get(); undo/redo set it back with set_. Changes made while a ValueEdit applies are not recorded."""
+    last = [get()]
+
+    def changed(*_):
+        value = get()
+        if not ValueEdit.applying and value != last[0]:
+            undo_stack.push(ValueEdit(text(value) if callable(text) else text, set_, last[0], value, merge))
+        last[0] = value
+    signal.connect(changed)

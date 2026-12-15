@@ -17,7 +17,7 @@ from ...engines.engine import BeadType, TestResult, TetherType
 from ..plotstyle import EMPHASIS_WIDTH, LINE_WIDTH, bead_colour
 from ..uiloader import secondary, style_header
 from ..worker import WorkerManager
-from .common import Envelope, PlotPanel, build_panes, click_clears_selection, style_axis
+from .common import Envelope, PlotPanel, build_panes, click_clears_selection, record_changes, style_axis
 
 COLUMNS = ["Bead", "Use", "Tether type", "From", "ρ low force", "ρ high force",
            "Δz low (nm)", "Δz high (nm)", "Note"]
@@ -82,6 +82,9 @@ class RotationPage(QWidget):
         mask = state_manager.get_state("mask_rotation_glitches")
         ui.maskCheck.setChecked(bool(state_manager.get_state("mask_reference_glitches", True) if mask is None else mask))
         ui.maskCheck.toggled.connect(self._mask_toggled)
+        record_changes(self.undo_stack, ui.maskCheck.toggled,
+                       lambda on: f"{'Mask' if on else 'Keep'} Rotation Glitches", ui.maskCheck.isChecked,
+                       ui.maskCheck.setChecked)
 
         # x-y of the bead in the visible time window, coloured by time: shows off-centre attachment
         self.xy_panel = PlotPanel(time_axis=False)

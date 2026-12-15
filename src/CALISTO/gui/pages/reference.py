@@ -13,7 +13,7 @@ from ...engines.engine import BeadType, TestResult
 from ..plotstyle import EMPHASIS_WIDTH, LINE_WIDTH, bead_colour
 from ..uiloader import secondary, style_header
 from ..worker import WorkerManager
-from .common import Envelope, PlotPanel, build_panes, click_clears_selection
+from .common import Envelope, PlotPanel, ValueEdit, build_panes, click_clears_selection, record_changes
 from .plateaus import blend, plateau_shading
 from .traces import BeadEdit
 
@@ -129,6 +129,9 @@ class ReferencePage(QWidget):
         ui.suggestButton.clicked.connect(self.use_suggested)
         ui.maskCheck.setChecked(bool(state_manager.get_state("mask_reference_glitches", True)))
         ui.maskCheck.toggled.connect(self._mask_toggled)
+        record_changes(self.undo_stack, ui.maskCheck.toggled,
+                       lambda on: f"{'Mask' if on else 'Keep'} Reference Glitches", ui.maskCheck.isChecked,
+                       ui.maskCheck.setChecked)
         ui.continueButton.clicked.connect(self.finished)
         state_manager.stateChanged.connect(self._state_changed)
         # start measuring as soon as the data are there, not when the page is first opened
@@ -251,6 +254,9 @@ class ReferencePage(QWidget):
             after.loc[after.index[bead], "Include"] = not flagged
             after.loc[after.index[bead], "Test Result"] = (TestResult.EXCLUDED_BY_ALGO_REFPLOTTER if flagged
                                                            else TestResult.INCLUDED_BY_ALGO_REFPLOTTER)
+        if ValueEdit.applying:  # undo/redo of the mask choice: the suggestion follows it, no step of its own
+            self.apply(after)    # (a push inside an undo would delete the command being undone)
+            return
         self.undo_stack.push(BeadEdit(self, text, self._specs().copy(), after))
 
     def _item_changed(self, item):

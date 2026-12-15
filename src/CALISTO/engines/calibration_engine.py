@@ -550,12 +550,15 @@ def export_all_bead_data(path, state_manager):
             # sample mean of the same offset-corrected z trace, for comparison with ξ
             bead_data["Extension_Mean"], bead_data["Extension_Mean_Error"] = mean_with_error(bead.trace[2])
             for method in ("PSD", "AV", "HV"):
+                error = ""
                 try:
                     (k, k_err), (g, g_err), _ = bead.get_EoM_parameters(method)
                     force, force_err = bead.get_force(method)
-                except np.linalg.LinAlgError:  # failed fit: NaN, the other methods are still exported
+                except np.linalg.LinAlgError as failure:  # failed fit: NaN, the other methods are still exported
                     k = k_err = g = g_err = force = force_err = np.nan
+                    error = str(failure) or "fit failed"
                 bead_data.update({
+                    f"Fit_Error_{method}": error,
                     f"Force_{method}": force, f"Force_Error_{method}": force_err,
                     f"Kappa_{method}": k, f"Kappa_Error_{method}": k_err,
                     f"Gamma_{method}": g, f"Gamma_Error_{method}": g_err,
@@ -868,3 +871,106 @@ def plateau_inspection(state_manager, bid, pid, cancelled=lambda: False):
     offset = state_manager.get_state("bead_specs")["Offset"].iloc[bid]
     return {"bead": bid, "plateau": pid, "records": records, "offset": float(offset) if pd.notna(offset) else np.nan,
             "n_plateaus": len(measurements)}
+
+
+# where a bead's Include was last decided: TestResult name part -> (page, page title, what the step decides)
+_STEP_OF_RESULT = (("ROTATION", "rotation", "Rotation test"), ("OFFSET", "offsets", "Offsets"),
+                   ("REFPLOTTER", "reference", "Reference beads"), ("CALIBRATION", "forces", "Forces per bead"),
+                   ("TRACEPLOTTER", "traces", "Traces"))
+
+
+def _bead_reason(state_manager, bid, result):
+    """One plain sentence on why bead `bid` is not used (Review page; the TestResult labels stay for export)."""
+    from .engine import TestResult
+    specs = state_manager.get_state("bead_specs")
+    reference = specs["Type"].iloc[bid] == BeadType.REFERENCE
+    head = f"Bead {bid + 1} — " + ("not a reference" if reference else "not used")
+    name = getattr(result, "name", "")
+    page, title = next(((p, t) for key, p, t in _STEP_OF_RESULT if key in name), ("data", "Data"))
+    offset = specs["Offset"].iloc[bid]
+    offset_text = f"offset {offset:.0f} nm" if pd.notna(offset) else ""
+    if result == TestResult.EXCLUDED_BY_OFFSET_FILTER:
+        lo, hi = state_manager.get_state("offset_filter") or (np.nan, np.nan)
+        reason = f"{offset_text or 'offset'} outside the allowed {lo:.0f}–{hi:.0f} nm"
+    elif result == TestResult.EXCLUDED_BY_ALGO_REFPLOTTER:
+        reason = "drifts against the other reference beads (suggested on Reference beads)"
+    else:
+        detail = ""
+        if page == "rotation":
+            table = state_manager.get_state("rotation_classification")
+            if table is not None and bid in set(table["#Bead_ID"]):
+                detail = f"classified {table.set_index('#Bead_ID').loc[bid, 'Class']}"
+        elif page == "offsets" and offset_text:
+            detail = offset_text
+        reason = f"excluded by the user on {title}" + (f" ({detail})" if detail else "")
+    return {"text": f"{head}: {reason}", "page": page, "bead": bid}
+
+
+def _gamma_warning(bid, check):
+    """None, or the warning for a used bead whose γ check fails or could not be made."""
+    if check["passed"]:
+        return None
+    methods = check["methods"].values()
+    if not any(m["counted"].any() for m in methods):
+        return {"text": f"Bead {bid + 1} — used; γ not checked: too close to the surface on every plateau "
+                        f"(C∥ above {gamma_check.C_MAX})", "page": "forces", "bead": bid}
+    passed = sum(m["passed"] for m in methods)
+    return {"text": f"Bead {bid + 1} — used, but its friction does not match its size: γ fits in {passed} of "
+                    f"{len(check['methods'])} methods ({gamma_check.MIN_METHODS} needed)",
+            "page": "forces", "bead": bid}
+
+
+def review_summary(state_manager):
+    """Everything not in the calibration and why (runs in a worker on a StateSnapshot).
+
+    Returns {"beads": [...], "plateaus": [...], "fits": [...], "warnings": [...], "totals": {...}}; every entry
+    is a dict with "text" (one line), "page" (sidebar key where it is decided), optionally "tip" (full detail)
+    and, for a plateau, "bead" and "plateau" (0-based) so the Noise test page can show it.
+    """
+    from .noisestability_engine import ALPHA_RANGE, MIN_AVERAGED_VALUES, current_stability
+    specs = state_manager.get_state("bead_specs")
+    types = specs["Type"].to_numpy()
+    out = {"beads": [], "plateaus": [], "fits": [], "warnings": []}
+    for bid in range(len(specs)):
+        if not specs["Include"].iloc[bid]:
+            out["beads"].append(_bead_reason(state_manager, bid, specs["Test Result"].iloc[bid]))
+    table, checks = export_all_bead_data(None, state_manager)
+    stability = current_stability(state_manager)
+    magnetic = np.flatnonzero(types == BeadType.MAGNETIC)
+    rows = {int(b): i for i, b in enumerate(magnetic)}
+    lo, hi = ALPHA_RANGE
+    for r in table.to_dict("records"):
+        bid, pid = int(r["#Bead_ID"]), int(r["Plateau"]) - 1
+        where = f"Bead {bid + 1}, plateau {pid + 1} ({r['Magnet_Position']:.2f} mm)"
+        item = {"page": "noise", "bead": bid, "plateau": pid}
+        if stability is not None:
+            alpha, tau, stable = (stability[k][rows[bid], pid] for k in ("alpha", "tau", "stable"))
+        else:
+            alpha, tau, stable = np.nan, np.nan, None
+        if r["Exclusion"] == "noise":
+            reason = (f"noisier than a trapped bead allows (α = {alpha:+g} at τ = {tau:.2g} s; "
+                      f"allowed {lo} to +{hi})".replace("-", "−") if np.isfinite(alpha) else
+                      f"too short or flat for the noise test (needs more than {MIN_AVERAGED_VALUES} "
+                      f"averaged values)")
+            out["plateaus"].append(dict(item, text=f"{where} — not used: {reason}"))
+        elif r["Exclusion"] == "user":
+            verdict = ("" if stable is None else
+                       " (the noise test accepts it)" if stable else " (the noise test also rejects it)")
+            out["plateaus"].append(dict(item, text=f"{where} — not used: unticked by the user on Noise test{verdict}"))
+        if r["Exclusion"] != "bead":
+            for method in FORCE_METHODS:
+                error = r[f"Fit_Error_{method}"]
+                if error:
+                    short = error.removeprefix("Fit failed: ")
+                    out["fits"].append(dict(item, text=f"{where} — no {method} force: the fit failed ({short})",
+                                            tip=error))
+    for bid, check in checks.items():
+        if specs["Include"].iloc[bid]:
+            warning = _gamma_warning(bid, check)
+            if warning:
+                out["warnings"].append(warning)
+    used = table[table["Exclusion"] == ""]
+    out["totals"] = {"magnetic": len(magnetic), "beads_used": int(specs["Include"].to_numpy()[magnetic].sum()),
+                     "plateaus": len(table), "plateaus_used": len(used),
+                     "failed_fits": len(out["fits"])}
+    return out
