@@ -192,6 +192,17 @@
     <string>CALISTO User Guide</string>
    </property>
   </action>
+  <action name="actionExportFigure">
+   <property name="text">
+    <string>Export Figure…</string>
+   </property>
+   <property name="toolTip">
+    <string>Save the plot last clicked as PNG, SVG or a matplotlib script</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+E</string>
+   </property>
+  </action>
   <action name="actionSettings">
    <property name="text">
     <string>Settings…</string>

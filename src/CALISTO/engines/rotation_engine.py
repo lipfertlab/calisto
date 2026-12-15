@@ -69,7 +69,7 @@ def classify_rotation_test(z, mag_pos, mag_rot, magnetic_ids, reference_ids):
             row.update({f"Rho_{n}": stats[n][0], f"P_{n}": stats[n][1], f"Z_Change_{n}": stats[n][2],
                         f"Reference_Z_Change_{n}": ref_change[n]})
         rows.append(row)
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=None if rows else ["#Bead_ID", "Class"])  # no beads: columns still exist
 
 
 def classify_rotation_beads(state_manager):

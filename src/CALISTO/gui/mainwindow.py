@@ -171,6 +171,9 @@ class MainWindow(QObject):
         self._set_page("data", self.data_page)
         add_session_actions(w, w.menuFile, state_manager, self.data_page.worker_manager,
                             on_opened=self._data_ready)
+        w.menuFile.addSeparator()
+        w.menuFile.addAction(w.actionExportFigure)
+        w.actionExportFigure.triggered.connect(self._export_figure)
         w.menuFile.addAction(w.actionQuit)  # keep Quit last
         self.hub = None
 
@@ -287,6 +290,20 @@ class MainWindow(QObject):
             self._inspect(entry["bead"], entry["plateau"])
         else:
             self.go_to(entry["page"])
+
+    def _export_figure(self):
+        """The plot last clicked if it is on the current page, else the page's first plot."""
+        from shiboken6 import isValid
+        from .figure_export import export_figure
+        from .pages.common import PlotPanel
+        page = self.window.pages.currentWidget()
+        panel = PlotPanel.last
+        if panel is None or not isValid(panel) or not panel.isVisible() or not page.isAncestorOf(panel):
+            panel = next((p for p in page.findChildren(PlotPanel) if p.isVisible()), None)
+        if panel is None:
+            self.window.statusbar.showMessage("This page has no plot to export.", 5000)
+            return
+        export_figure(panel)
 
     def show_settings(self, setups=False, select=None):
         """Settings window (one, kept while the app runs); setups=True opens it on its Setups tab."""

@@ -10,6 +10,7 @@ import atexit
 import multiprocessing
 import os
 import threading
+import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 
 import numpy as np
@@ -33,10 +34,18 @@ def limit_blas_threads():
     threadpool_limits(1)
 
 
+def _exit_with_parent(parent):
+    """Worker side: end when CALISTO is gone (force quit, crash), so no orphan keeps its memory."""
+    while os.getppid() == parent:
+        time.sleep(2)
+    os._exit(0)
+
+
 def _init_worker():
     limit_blas_threads()
     if hasattr(os, "nice"):
         os.nice(10)  # background work must not slow down the GUI
+    threading.Thread(target=_exit_with_parent, args=(os.getppid(),), daemon=True).start()
 
 
 WORKERS = None  # fit processes; None = automatic (CPU cores - 1). Settings window: set_workers

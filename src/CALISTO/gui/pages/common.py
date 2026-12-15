@@ -8,7 +8,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPalette, QPen, QUndoCommand
-from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QScrollArea, QToolButton, QVBoxLayout, QWidget
 
 from ..plotstyle import AXIS_WIDTH
 from ..uiloader import load_ui
@@ -286,6 +286,13 @@ class PalettePlot(pg.PlotWidget):
             self._fit_timer.start()
         event.accept()
 
+    def mousePressEvent(self, event):
+        panel = self.parentWidget()
+        while panel is not None and not isinstance(panel, PlotPanel):
+            panel = panel.parentWidget()
+        PlotPanel.last = panel  # File ▸ Export Figure exports the plot last clicked
+        super().mousePressEvent(event)
+
     def keyPressEvent(self, event):
         vb = self.getViewBox()
         if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
@@ -308,9 +315,14 @@ class PlotPanel(QWidget):
     bottom plot shows time values. `stretch` gives the relative heights.
     """
 
+    last = None  # the panel last clicked (File ▸ Export Figure)
+
     def __init__(self, time_axis=True, parent=None, count=1, stretch=None):
         super().__init__(parent)
+        self.stretch = stretch
         self.plots = [PalettePlot(time_axis) for _ in range(count)]
+        for plot in self.plots:
+            plot.getPlotItem().setMenuEnabled(False)  # our own menu (contextMenuEvent) replaces pyqtgraph's
         self.plot = self.plots[0]
         for plot in self.plots:
             plot.linked = [p for p in self.plots if p is not plot]
@@ -334,6 +346,14 @@ class PlotPanel(QWidget):
         layout.addLayout(bar)
         for plot, factor in zip(self.plots, stretch or [1] * count):
             layout.addWidget(plot, factor)
+
+    def contextMenuEvent(self, event):
+        from .. import figure_export
+        PlotPanel.last = self
+        menu = QMenu(self)
+        menu.addAction("Export Figure…", lambda: figure_export.export_figure(self))
+        menu.addAction("Copy Figure", lambda: figure_export.copy_figure(self))
+        menu.exec(event.globalPos())
 
     def _tool(self, icon, text, tip, slot):
         button = QToolButton(self)

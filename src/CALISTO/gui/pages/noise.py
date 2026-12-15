@@ -110,6 +110,9 @@ class NoisePage(QWidget):
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid, 1)
         self.z_plot.setLabel("bottom", "Time (s)")
+        self.trace_panel.export_grid = [[self.x_plot, None], [self.z_plot, self.hist_plot]]
+        self.trace_panel.export_widths = [5, 1]
+        self.hist_plot.getPlotItem().setMenuEnabled(False)
 
         self.var_panel = PlotPanel(time_axis=False, count=2, stretch=[3, 1])
         self.var_plot, self.var_resid = self.var_panel.plots
