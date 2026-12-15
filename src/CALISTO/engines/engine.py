@@ -47,7 +47,7 @@ class TetherType(Enum):
         mapping = {
             TetherType.NICKED: "Nicked",
             TetherType.SUPERCOILABLE: "Supercoilable",
-            TetherType.DOUBLETETHERED: "Double Tethered",
+            TetherType.DOUBLETETHERED: "Multiple Tethered",
             # TetherType.OFF_CENTER: "Off-Center Attached",
             TetherType.NO_TETHER: "No Tether",
         }
@@ -83,6 +83,8 @@ class TestResult(Enum):
     EXCLUDED_BY_OFFSET_FILTER = 13
     INCLUDED_BY_USER_ROTATION = 14
     EXCLUDED_BY_USER_ROTATION = 15
+    INCLUDED_BY_USER_OFFSETS = 16
+    EXCLUDED_BY_USER_OFFSETS = 17
 
     def __str__(self):
         mapping = {
@@ -102,6 +104,8 @@ class TestResult(Enum):
             TestResult.EXCLUDED_BY_OFFSET_FILTER: "Excluded by Offset Filter",
             TestResult.INCLUDED_BY_USER_ROTATION: "Included by User (Rotation Plot)",
             TestResult.EXCLUDED_BY_USER_ROTATION: "Excluded by User (Rotation Plot)",
+            TestResult.INCLUDED_BY_USER_OFFSETS: "Included by User (Offsets)",
+            TestResult.EXCLUDED_BY_USER_OFFSETS: "Excluded by User (Offsets)",
         }
         return mapping.get(self, self.name)
 
@@ -121,6 +125,8 @@ class StateManager(QObject):
     def set_state(self, key, value):
         if key in {"bead_pos", "plateaus", "mag_pos"}:
             self._measurement_source_revision = getattr(self, "_measurement_source_revision", 0) + 1
+        if key in {"bead_pos", "mag_pos"}:  # raw data, as opposed to the plateaus cut from it
+            self._measurement_data_revision = getattr(self, "_measurement_data_revision", 0) + 1
         self._state[key] = value
         self._state["last_modified"] = key
         self.stateChanged.emit(self._state)

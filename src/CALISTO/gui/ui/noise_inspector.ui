@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>NoiseInspector</class>
+ <widget class="QWidget" name="NoiseInspector">
+  <property name="accessibleName">
+   <string>Noise test settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="inspectorLayout">
+   <item>
+    <widget class="QGroupBox" name="methodGroup">
+     <property name="title">
+      <string>Noise test</string>
+     </property>
+     <layout class="QVBoxLayout" name="methodLayout">
+      <item>
+       <widget class="QLabel" name="methodNote">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="cellGroup">
+     <property name="title">
+      <string>Selected plateau</string>
+     </property>
+     <layout class="QVBoxLayout" name="cellLayout">
+      <item>
+       <widget class="QLabel" name="cellLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QTableWidget" name="resultTable">
+        <property name="accessibleName">
+         <string>Fit results of the selected plateau per method</string>
+        </property>
+        <property name="editTriggers">
+         <set>QAbstractItemView::NoEditTriggers</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="extensionLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+        <property name="textInteractionFlags">
+         <set>Qt::TextSelectableByMouse</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="gammaLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+        <property name="textInteractionFlags">
+         <set>Qt::TextSelectableByMouse</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="includeCheck">
+        <property name="text">
+         <string>Include in the force fits</string>
+        </property>
+        <property name="toolTip">
+         <string>Also Space in the table</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="useTestButton">
+     <property name="text">
+      <string>Use Noise-Test Result</string>
+     </property>
+     <property name="toolTip">
+      <string>Include exactly the plateaus the noise test accepts, replacing your changes (undoable)</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="includeAllButton">
+     <property name="text">
+      <string>Include All</string>
+     </property>
+     <property name="toolTip">
+      <string>Include every plateau of every magnetic bead (undoable)</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="inspectorSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QLabel" name="statusLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="continueButton">
+     <property name="text">
+      <string>Continue</string>
+     </property>
+     <property name="default">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>resultTable</tabstop>
+  <tabstop>includeCheck</tabstop>
+  <tabstop>useTestButton</tabstop>
+  <tabstop>includeAllButton</tabstop>
+  <tabstop>continueButton</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

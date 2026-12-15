@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>PlateausCanvas</class>
+ <widget class="QWidget" name="PlateausCanvas">
+  <layout class="QVBoxLayout" name="canvasLayout">
+   <item>
+    <widget class="QLabel" name="titleLabel">
+     <property name="text">
+      <string>Plateaus</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="subtitleLabel">
+     <property name="text">
+      <string>No plateaus yet</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="plotHeader">
+     <property name="text">
+      <string>Magnet position</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="plotHolder" native="true">
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>220</height>
+      </size>
+     </property>
+     <property name="accessibleName">
+      <string>Magnet position with the detected plateaus</string>
+     </property>
+     <layout class="QVBoxLayout" name="plotLayout">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="tableHeader">
+     <property name="text">
+      <string>Detected plateaus</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QTableWidget" name="plateauTable">
+     <property name="editTriggers">
+      <set>QAbstractItemView::EditTrigger::NoEditTriggers</set>
+     </property>
+     <property name="selectionBehavior">
+      <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+     </property>
+     <property name="selectionMode">
+      <enum>QAbstractItemView::SelectionMode::SingleSelection</enum>
+     </property>
+     <property name="alternatingRowColors">
+      <bool>true</bool>
+     </property>
+     <property name="showGrid">
+      <bool>false</bool>
+     </property>
+     <property name="accessibleName">
+      <string>Detected plateaus</string>
+     </property>
+     <property name="toolTip">
+      <string>Select a plateau to highlight it in the plot.</string>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

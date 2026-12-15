@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>TracesInspector</class>
+ <widget class="QWidget" name="TracesInspector">
+  <property name="accessibleName">
+   <string>Bead settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="inspectorLayout">
+   <item>
+    <widget class="QGroupBox" name="beadGroup">
+     <property name="title">
+      <string>Beads</string>
+     </property>
+     <property name="flat">
+      <bool>true</bool>
+     </property>
+     <layout class="QVBoxLayout" name="beadLayout">
+      <item>
+       <widget class="QTableWidget" name="beadTable">
+        <property name="editTriggers">
+         <set>QAbstractItemView::EditTrigger::NoEditTriggers</set>
+        </property>
+        <property name="selectionBehavior">
+         <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+        </property>
+        <property name="selectionMode">
+         <enum>QAbstractItemView::SelectionMode::SingleSelection</enum>
+        </property>
+        <property name="alternatingRowColors">
+         <bool>true</bool>
+        </property>
+        <property name="showGrid">
+         <bool>false</bool>
+        </property>
+        <property name="accessibleName">
+         <string>Beads</string>
+        </property>
+        <property name="toolTip">
+         <string>Select a bead to highlight its traces; press Esc or click below the list to clear. Right-click a bead to show only that bead.</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="beadNote">
+        <property name="text">
+         <string>Type and Include start from the bead check on the Data page. Change them if the traces disagree.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="statusLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="continueButton">
+     <property name="text">
+      <string>Continue</string>
+     </property>
+     <property name="toolTip">
+      <string>Go to Reference beads</string>
+     </property>
+     <property name="default">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>beadTable</tabstop>
+  <tabstop>continueButton</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

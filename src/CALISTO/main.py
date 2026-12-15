@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 from pyqtgraph.util.garbage_collector import GarbageCollector
 
 
-from .gui import landing
+from .gui import mainwindow
 from .engines.engine import StateManager, load_config
 from .engines.parallel_fits import limit_blas_threads
 
@@ -36,19 +36,23 @@ def ensure_user_config_exists():
     return dst
 
 
+def initial_state(config):
+    """State at start: the setups only. No setup is preselected; the user must choose one,
+    because it defines the units of the data files."""
+    state_manager = StateManager(None)
+    state_manager.set_state("config", config)
+    return state_manager
+
+
 def main():
     limit_blas_threads()
     config_path = ensure_user_config_exists()
-    config = load_config(config_path)
     print(f"Using config file: {config_path}")
-    state = None
-    state_manager = StateManager(state)
-    state_manager.set_state("config", config)
-    state_manager.set_state("config_setup", "Default")
+    state_manager = initial_state(load_config(config_path))
     MTGui = QApplication(sys.argv)
     # Keep cyclic Qt object cleanup on the GUI thread, including between workers.
     MTGui.garbage_collector = GarbageCollector()
-    window = landing.MainWindow(state_manager)
+    window = mainwindow.MainWindow(state_manager)
     window.show()
     MTGui.exec()
 

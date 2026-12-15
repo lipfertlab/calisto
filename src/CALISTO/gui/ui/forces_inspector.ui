@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ForcesInspector</class>
+ <widget class="QWidget" name="ForcesInspector">
+  <property name="accessibleName">
+   <string>Forces per bead settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="inspectorLayout">
+   <item>
+    <widget class="QGroupBox" name="methodGroup">
+     <property name="title">
+      <string>Method</string>
+     </property>
+     <layout class="QVBoxLayout" name="methodLayout">
+      <item>
+       <widget class="QRadioButton" name="hvButton">
+        <property name="text">
+         <string>Hadamard variance (HV)</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QRadioButton" name="avButton">
+        <property name="text">
+         <string>Allan variance (AV)</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QRadioButton" name="psdButton">
+        <property name="text">
+         <string>Power spectral density (PSD)</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="othersCheck">
+        <property name="text">
+         <string>Show the other methods</string>
+        </property>
+        <property name="toolTip">
+         <string>Draw the other two methods lighter behind the chosen one</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="beadGroup">
+     <property name="title">
+      <string>Bead</string>
+     </property>
+     <layout class="QVBoxLayout" name="beadLayout">
+      <item>
+       <widget class="QCheckBox" name="useCheck">
+        <property name="text">
+         <string>Use this bead in the master curve</string>
+        </property>
+        <property name="toolTip">
+         <string>Also Space in the table</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="verdictLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QTableWidget" name="paramTable">
+        <property name="accessibleName">
+         <string>Fit parameters of the selected bead per method</string>
+        </property>
+        <property name="editTriggers">
+         <set>QAbstractItemView::NoEditTriggers</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="inspectButton">
+        <property name="text">
+         <string>Inspect Plateau</string>
+        </property>
+        <property name="toolTip">
+         <string>Show the selected plateau's traces, noise and fits on the Noise test page (click a point first; double-click a failed fit opens it directly)</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="failGroup">
+     <property name="title">
+      <string>Failed fits</string>
+     </property>
+     <layout class="QVBoxLayout" name="failLayout">
+      <item>
+       <widget class="QListWidget" name="failList">
+        <property name="accessibleName">
+         <string>Failed fits of the selected bead</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="statusLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="continueButton">
+     <property name="text">
+      <string>Continue</string>
+     </property>
+     <property name="default">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>hvButton</tabstop>
+  <tabstop>avButton</tabstop>
+  <tabstop>psdButton</tabstop>
+  <tabstop>othersCheck</tabstop>
+  <tabstop>useCheck</tabstop>
+  <tabstop>paramTable</tabstop>
+  <tabstop>inspectButton</tabstop>
+  <tabstop>failList</tabstop>
+  <tabstop>continueButton</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

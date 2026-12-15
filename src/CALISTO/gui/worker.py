@@ -7,7 +7,7 @@ This module provides Worker classes and utilities to execute long-running
 computations asynchronously, preventing the GUI from freezing.
 """
 
-from PySide6.QtCore import QObject, QThread, Signal, Slot, Qt
+from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal, Slot, Qt
 import traceback
 from typing import Callable, Any, Optional
 
@@ -104,6 +104,9 @@ class WorkerManager(QObject):
         self.parent_widget = parent_widget
         self.active_threads = []
         self.active_workers = []
+        app = QCoreApplication.instance()
+        if app is not None:  # a QThread destroyed while running aborts the app: let running work end first
+            app.aboutToQuit.connect(self.wait_all)
     
     def run_async(
         self,
@@ -197,19 +200,31 @@ class WorkerManager(QObject):
 
     @Slot(object)
     def _on_result(self, result):
-        self.sender().callbacks["result"](result)
+        worker = self.sender()
+        if worker is None:  # worker already deleted (queued signal delivered after quitting)
+            return
+        worker.callbacks["result"](result)
 
     @Slot(str, str)
     def _on_error(self, message, traceback):
-        self.sender().callbacks["error"](message, traceback)
+        worker = self.sender()
+        if worker is None:  # worker already deleted (queued signal delivered after quitting)
+            return
+        worker.callbacks["error"](message, traceback)
 
     @Slot()
     def _on_finished(self):
-        self.sender().callbacks["finished"]()
+        worker = self.sender()
+        if worker is None:  # worker already deleted (queued signal delivered after quitting)
+            return
+        worker.callbacks["finished"]()
 
     @Slot(int, str)
     def _on_progress(self, percentage, message):
-        self.sender().callbacks["progress"](percentage, message)
+        worker = self.sender()
+        if worker is None:  # worker already deleted (queued signal delivered after quitting)
+            return
+        worker.callbacks["progress"](percentage, message)
     
     def _cleanup_thread(self, thread: QThread, worker: Worker):
         """Remove finished threads and workers from tracking."""
@@ -227,7 +242,10 @@ class WorkerManager(QObject):
         """
         for thread in self.active_threads[:]:  # Copy list to avoid modification during iteration
             thread.quit()
-            thread.wait(timeout_ms)
+            if timeout_ms < 0:
+                thread.wait()  # PySide6 rejects wait(-1)
+            else:
+                thread.wait(timeout_ms)
     
     def has_active_workers(self) -> bool:
         """Check if there are any active workers."""

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ReferenceInspector</class>
+ <widget class="QWidget" name="ReferenceInspector">
+  <property name="accessibleName">
+   <string>Reference bead settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="inspectorLayout">
+   <item>
+    <widget class="QGroupBox" name="beadGroup">
+     <property name="title">
+      <string>Reference beads</string>
+     </property>
+     <property name="flat">
+      <bool>true</bool>
+     </property>
+     <layout class="QVBoxLayout" name="beadLayout">
+      <item>
+       <widget class="QTableWidget" name="beadTable">
+        <property name="editTriggers">
+         <set>QAbstractItemView::EditTrigger::NoEditTriggers</set>
+        </property>
+        <property name="selectionBehavior">
+         <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+        </property>
+        <property name="selectionMode">
+         <enum>QAbstractItemView::SelectionMode::SingleSelection</enum>
+        </property>
+        <property name="alternatingRowColors">
+         <bool>true</bool>
+        </property>
+        <property name="accessibleName">
+         <string>Reference beads</string>
+        </property>
+        <property name="toolTip">
+         <string>Select a bead to highlight it; press Space to use or exclude it, Esc or a click below the list to clear.</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="reasonLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="suggestButton">
+        <property name="text">
+         <string>Use Suggested</string>
+        </property>
+        <property name="toolTip">
+         <string>Use every reference bead except the ones suggested for exclusion</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="averageGroup">
+     <property name="title">
+      <string>Averaged reference</string>
+     </property>
+     <property name="flat">
+      <bool>true</bool>
+     </property>
+     <layout class="QVBoxLayout" name="averageLayout">
+      <item>
+       <widget class="QCheckBox" name="maskCheck">
+        <property name="text">
+         <string>Mask glitches</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+        <property name="toolTip">
+         <string>Replace tracking glitches of the reference beads by interpolation before measuring drift and before subtracting the reference</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="averageLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="statusLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="continueButton">
+     <property name="text">
+      <string>Continue</string>
+     </property>
+     <property name="toolTip">
+      <string>Go to Offsets</string>
+     </property>
+     <property name="default">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>beadTable</tabstop>
+  <tabstop>suggestButton</tabstop>
+  <tabstop>maskCheck</tabstop>
+  <tabstop>continueButton</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

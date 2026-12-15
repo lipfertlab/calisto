@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MasterInspector</class>
+ <widget class="QWidget" name="MasterInspector">
+  <property name="accessibleName">
+   <string>Master curve settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="inspectorLayout">
+   <item>
+    <widget class="QGroupBox" name="fitGroup">
+     <property name="title">
+      <string>Fit</string>
+     </property>
+     <layout class="QVBoxLayout" name="fitLayout">
+      <item>
+       <widget class="QRadioButton" name="doubleButton">
+        <property name="text">
+         <string>Double exponential</string>
+        </property>
+        <property name="toolTip">
+         <string>F = F_max · (c·e^(−x/Λ) + (1−c)·e^(−x/λ))</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QRadioButton" name="singleButton">
+        <property name="text">
+         <string>Single exponential</string>
+        </property>
+        <property name="toolTip">
+         <string>F = F_max · e^(−x/Λ)</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="Line" name="fitLine">
+        <property name="orientation">
+         <enum>Qt::Horizontal</enum>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QRadioButton" name="hvButton">
+        <property name="text">
+         <string>Hadamard variance (HV)</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QRadioButton" name="avButton">
+        <property name="text">
+         <string>Allan variance (AV)</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QRadioButton" name="psdButton">
+        <property name="text">
+         <string>Power spectral density (PSD)</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QFormLayout" name="limitLayout">
+        <item row="0" column="0">
+         <widget class="QLabel" name="limitLabel">
+          <property name="text">
+           <string>Fit forces up to:</string>
+          </property>
+          <property name="buddy">
+           <cstring>limitSpin</cstring>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QDoubleSpinBox" name="limitSpin">
+          <property name="toolTip">
+           <string>Forces above this are drawn but not fitted</string>
+          </property>
+          <property name="specialValueText">
+           <string>No limit</string>
+          </property>
+          <property name="suffix">
+           <string> pN</string>
+          </property>
+          <property name="decimals">
+           <number>1</number>
+          </property>
+          <property name="maximum">
+           <double>10000.000000000000000</double>
+          </property>
+          <property name="keyboardTracking">
+           <bool>false</bool>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="unfilteredCheck">
+        <property name="text">
+         <string>Show unfiltered curve</string>
+        </property>
+        <property name="toolTip">
+         <string>Dashed: the fit with the plateaus rejected by the noise test added</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="resultGroup">
+     <property name="title">
+      <string>Result</string>
+     </property>
+     <layout class="QVBoxLayout" name="resultLayout">
+      <item>
+       <widget class="QTableWidget" name="paramTable">
+        <property name="accessibleName">
+         <string>Master-curve parameters with jackknife standard errors</string>
+        </property>
+        <property name="editTriggers">
+         <set>QAbstractItemView::NoEditTriggers</set>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="resultLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="sampleGroup">
+     <property name="title">
+      <string>Samples</string>
+     </property>
+     <layout class="QVBoxLayout" name="sampleLayout">
+      <item>
+       <widget class="QListWidget" name="sampleList">
+        <property name="accessibleName">
+         <string>Samples in the master curve</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="sampleButtons">
+        <item>
+         <widget class="QPushButton" name="addButton">
+          <property name="text">
+           <string>Add Sample…</string>
+          </property>
+          <property name="toolTip">
+           <string>Add the beads of an exported calibration (.h5) to the master curve</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="removeButton">
+          <property name="text">
+           <string>Remove</string>
+          </property>
+          <property name="toolTip">
+           <string>Remove the selected imported sample (also Delete; undoable)</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="statusLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+     <property name="openExternalLinks">
+      <bool>false</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="csvCheck">
+     <property name="text">
+      <string>Also write CSV tables</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="exportButton">
+     <property name="text">
+      <string>Export Calibration…</string>
+     </property>
+     <property name="toolTip">
+      <string>Write the master curve of the chosen method and all tables to a .h5 and a .yaml file</string>
+     </property>
+     <property name="default">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>doubleButton</tabstop>
+  <tabstop>singleButton</tabstop>
+  <tabstop>hvButton</tabstop>
+  <tabstop>avButton</tabstop>
+  <tabstop>psdButton</tabstop>
+  <tabstop>limitSpin</tabstop>
+  <tabstop>unfilteredCheck</tabstop>
+  <tabstop>paramTable</tabstop>
+  <tabstop>sampleList</tabstop>
+  <tabstop>addButton</tabstop>
+  <tabstop>removeButton</tabstop>
+  <tabstop>csvCheck</tabstop>
+  <tabstop>exportButton</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

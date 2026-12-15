@@ -70,7 +70,9 @@ cmap64 = [
     (232, 94, 190),
 ]
 
-pens = [pyg.mkPen(color=c, width=1) for c in cmap64]
+from ..gui.plotstyle import EMPHASIS_WIDTH, LINE_WIDTH 
+
+pens = [pyg.mkPen(color=c, width=LINE_WIDTH) for c in cmap64]
 
 
 def table_cell_changed(row, column, status_manager, table):

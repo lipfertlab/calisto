@@ -1,0 +1,446 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>OffsetsInspector</class>
+ <widget class="QWidget" name="OffsetsInspector">
+  <property name="accessibleName">
+   <string>Offset settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="inspectorLayout">
+   <item>
+    <widget class="QGroupBox" name="sourceGroup">
+     <property name="title">
+      <string>Offsets from</string>
+     </property>
+     <layout class="QVBoxLayout" name="sourceGroupLayout">
+      <item>
+       <layout class="QHBoxLayout" name="sourceLayout">
+        <item>
+         <widget class="QToolButton" name="recordingButton">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="text">
+           <string>Recording</string>
+          </property>
+          <property name="toolTip">
+           <string>Find each bead's offset in a recording taken with the beads at the surface</string>
+          </property>
+          <property name="checkable">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QToolButton" name="valueButton">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="text">
+           <string>One Value</string>
+          </property>
+          <property name="toolTip">
+           <string>Use the same offset for every magnetic bead</string>
+          </property>
+          <property name="checkable">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QToolButton" name="tableButton">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="text">
+           <string>Table</string>
+          </property>
+          <property name="toolTip">
+           <string>Load offsets saved earlier: one line per bead, bead number and offset in nm</string>
+          </property>
+          <property name="checkable">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QStackedWidget" name="sourceStack">
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+          <horstretch>0</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+        <widget class="QWidget" name="recordingPage">
+         <layout class="QVBoxLayout" name="recordingLayout">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+          <item>
+           <layout class="QHBoxLayout" name="recordingFileLayout">
+            <item>
+             <widget class="QPushButton" name="recordingChooseButton">
+              <property name="text">
+               <string>Choose File…</string>
+              </property>
+              <property name="toolTip">
+               <string>The recording taken with the beads at the surface. You can also drop it on the window.</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="recordingFileLabel">
+              <property name="text">
+               <string>No file chosen</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="valuePage">
+         <layout class="QFormLayout" name="valueForm">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+          <item row="0" column="0">
+           <widget class="QLabel" name="valueLabel">
+            <property name="text">
+             <string>All magnetic beads:</string>
+         </property>
+            <property name="buddy">
+             <cstring>valueSpin</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QDoubleSpinBox" name="valueSpin">
+            <property name="suffix">
+             <string> nm</string>
+            </property>
+            <property name="decimals">
+             <number>1</number>
+            </property>
+            <property name="minimum">
+             <double>-1000000.000000000000000</double>
+            </property>
+            <property name="maximum">
+             <double>1000000.000000000000000</double>
+            </property>
+            <property name="keyboardTracking">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+        <widget class="QWidget" name="tablePage">
+         <layout class="QHBoxLayout" name="tableFileLayout">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+          <item>
+           <widget class="QPushButton" name="tableChooseButton">
+            <property name="text">
+             <string>Choose File…</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="tableFileLabel">
+              <property name="text">
+               <string>No file chosen</string>
+              </property>
+             </widget>
+          </item>
+         </layout>
+        </widget>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="beadGroup">
+         <property name="title">
+          <string>Selected bead</string>
+         </property>
+         <layout class="QFormLayout" name="beadForm">
+          <item row="0" column="0" colspan="2">
+           <layout class="QHBoxLayout" name="methodLayout">
+            <item>
+             <widget class="QToolButton" name="minimumButton">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+              <property name="text">
+               <string>Minimum</string>
+              </property>
+              <property name="toolTip">
+               <string>Lowest smoothed level of the trace</string>
+              </property>
+              <property name="checkable">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QToolButton" name="gmmButton">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+              <property name="text">
+               <string>GMM</string>
+              </property>
+              <property name="toolTip">
+               <string>Lowest level of a Gaussian mixture fitted to the trace</string>
+              </property>
+              <property name="checkable">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QToolButton" name="manualButton">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+              <property name="text">
+               <string>Manual</string>
+              </property>
+              <property name="toolTip">
+               <string>Enter the offset, or drag the line in the plot</string>
+              </property>
+              <property name="checkable">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="manualLabel">
+            <property name="text">
+             <string>Offset:</string>
+            </property>
+            <property name="buddy">
+             <cstring>manualSpin</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QDoubleSpinBox" name="manualSpin">
+            <property name="suffix">
+             <string> nm</string>
+            </property>
+            <property name="decimals">
+             <number>1</number>
+            </property>
+            <property name="minimum">
+             <double>-1000000.000000000000000</double>
+            </property>
+            <property name="maximum">
+             <double>1000000.000000000000000</double>
+            </property>
+            <property name="keyboardTracking">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="uncertaintyLabel">
+            <property name="text">
+             <string>Uncertainty:</string>
+            </property>
+            <property name="buddy">
+             <cstring>uncertaintySpin</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QDoubleSpinBox" name="uncertaintySpin">
+            <property name="toolTip">
+             <string>Standard uncertainty of an offset you set by hand. Leave at "Not set" if unknown.</string>
+            </property>
+            <property name="specialValueText">
+             <string>Not set</string>
+            </property>
+            <property name="suffix">
+             <string> nm</string>
+            </property>
+            <property name="decimals">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <double>100000.000000000000000</double>
+            </property>
+            <property name="keyboardTracking">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="0" colspan="2">
+           <widget class="QLabel" name="smoothingLabel">
+            <property name="toolTip">
+             <string>The Minimum method smooths each plateau of the offset recording with a Savitzky–Golay filter. τ* is the averaging time of the plateau's Allan-variance minimum after the thermal peak; the filter window is τ*/2.</string>
+            </property>
+            <property name="text">
+             <string/>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="rangeGroup">
+     <property name="title">
+      <string>Allowed offset range</string>
+     </property>
+     <property name="toolTip">
+      <string>Magnetic beads whose offset lies outside this range are excluded. Leave a field empty for no limit.</string>
+     </property>
+     <layout class="QFormLayout" name="rangeForm">
+      <item row="0" column="0">
+       <widget class="QLabel" name="rangeMinLabel">
+        <property name="text">
+         <string>From:</string>
+        </property>
+        <property name="buddy">
+         <cstring>rangeMinEdit</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QLineEdit" name="rangeMinEdit">
+        <property name="placeholderText">
+         <string>No limit (nm)</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="rangeMaxLabel">
+        <property name="text">
+         <string>To:</string>
+        </property>
+        <property name="buddy">
+         <cstring>rangeMaxEdit</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QLineEdit" name="rangeMaxEdit">
+        <property name="placeholderText">
+         <string>No limit (nm)</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="saveButton">
+     <property name="text">
+      <string>Save Offset Table…</string>
+     </property>
+     <property name="toolTip">
+      <string>Save the offsets in use as a table you can load later</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="inspectorSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QLabel" name="statusLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="continueButton">
+     <property name="text">
+      <string>Continue</string>
+     </property>
+     <property name="default">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>recordingButton</tabstop>
+  <tabstop>valueButton</tabstop>
+  <tabstop>tableButton</tabstop>
+  <tabstop>recordingChooseButton</tabstop>
+  <tabstop>minimumButton</tabstop>
+  <tabstop>gmmButton</tabstop>
+  <tabstop>manualButton</tabstop>
+  <tabstop>manualSpin</tabstop>
+  <tabstop>uncertaintySpin</tabstop>
+  <tabstop>valueSpin</tabstop>
+  <tabstop>tableChooseButton</tabstop>
+  <tabstop>rangeMinEdit</tabstop>
+  <tabstop>rangeMaxEdit</tabstop>
+  <tabstop>saveButton</tabstop>
+  <tabstop>continueButton</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

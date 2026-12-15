@@ -2,7 +2,6 @@
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 from PySide6.QtGui import QGuiApplication, QCursor
 from PySide6.QtWidgets import (
-    QMenuBar,
     QFrame,
     QSizePolicy,
     QSpacerItem,
@@ -18,24 +17,18 @@ from PySide6.QtWidgets import (
     QTableWidget,
 )
 from PySide6.QtCore import Qt, QTimer
-from .rotation import RotationPlotterWindow
 from .traceplotter import TracePlotterWindow
 from .offset import OffsetPlotterWindow
-from .refplotter import RefPlotterWindow
-from .mastercurve import MasterCurvePlotterWindow
-from .noisestability import NoiseStabilityWindow
-from .calibration import CalibrationPlotterWindow
 from .magposplotter import MagPosPlotterWindow
 from .worker import WorkerManager
-from .session import add_session_actions
 
 from pathlib import Path
 import sys
 
-from ..engines.rotation_engine import classify_rotation_beads
 from ..engines.engine import FileType, BeadType
 from ..engines import fcalibration_engine as engine
-from ..engines.calibration_engine import prepare_multibeadmeasurement, precompute_fits
+from ..engines.calibration_engine import precompute_fits
+from .pages.common import measurements_or_build
 import numpy as np
 
 
@@ -62,9 +55,6 @@ class FCWindow(QWidget):
 
         self.layout = QGridLayout()
         self.setLayout(self.layout)
-        menubar = QMenuBar(self)
-        self.layout.setMenuBar(menubar)
-        add_session_actions(self, menubar.addMenu("&File"), self.state_manager, self.worker_manager)
 
         self.leftcol = self.create_leftcol()
         self.leftcol.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
@@ -80,10 +70,6 @@ class FCWindow(QWidget):
         self.traceplotter = None
         self.magposplotter = None
         self.offsetplotter = None
-        self.forces_per_bead_plotter = None
-        self.master_curve_plotter = None
-        self.noise_stability_plotter = None
-        self.refplotter = None
 
     def create_leftcol(self):
         col = QGroupBox()
@@ -112,6 +98,14 @@ class FCWindow(QWidget):
         layout.addWidget(self.force_calibration_box, 6, 0)
 
         return col
+
+    def _present(self, step, widget):
+        """Show a view in its step's page of the main window, or as a window on its own."""
+        host = self.window()
+        if hasattr(host, "show_step_widget"):
+            host.show_step_widget(step, widget)
+        else:
+            widget.show()
 
     def closeEvent(self, event):
         self._precompute_timer.stop()
@@ -460,11 +454,11 @@ class FCWindow(QWidget):
     def plot_traces_button_clicked(self):
 
         self.traceplotter = TracePlotterWindow(self, self.state_manager)
-        self.traceplotter.show()
+        self._present("traces", self.traceplotter)
 
     def plot_magnet_button_clicked(self):
         self.magposplotter = MagPosPlotterWindow(self, self.state_manager)
-        self.magposplotter.show()
+        self._present("plateaus", self.magposplotter)
 
     def offset_method_changed(self, index):
         match index:
@@ -579,7 +573,7 @@ class FCWindow(QWidget):
     def offset_data_analyze_button_clicked(self):
         self.state_manager.set_state("measurements_outdated", True)
         self.offsetplotter = OffsetPlotterWindow(self, self.state_manager)
-        self.offsetplotter.show()
+        self._present("offsets", self.offsetplotter)
 
     def offset_filter_changed(self):
         try:
@@ -594,52 +588,21 @@ class FCWindow(QWidget):
         self.state_manager.set_state("offset_filter", (min_offset, max_offset))
 
     def rotation_test_button_clicked(self):
-        try:
-            engine.verify_rot_data_consistency(self.state_manager)
-        except Exception as e:
-            QMessageBox.critical(
-                self, "Error", f"Error verifying data consistency: {e}"
-            )
-            return
-        if self.state_manager.get_state("rotation_classification") is None:
-            try:  # classify once per loaded test; later changes by the user are kept
-                classify_rotation_beads(self.state_manager)
-            except ValueError as e:
-                self.force_calibration_status_label.setText(f"Automatic rotation classification skipped: {e}")
-        self.rotation_plotter = RotationPlotterWindow(self, self.state_manager)
-        self.rotation_plotter.show()
+        self.window().go_to("rotation")
 
     def forces_per_bead_button_clicked(self):
-        # Don't prepare measurements here - CalibrationPlotterWindow handles it asynchronously
-        self.forces_per_bead_plotter = CalibrationPlotterWindow(
-            self, self.state_manager
-        )
-        self.forces_per_bead_plotter.show()
+        self.window().go_to("forces")
 
     def force_calibration_curve_button_clicked(self):
-        # Don't prepare measurements here - MasterCurvePlotterWindow handles it asynchronously
-        self.master_curve_plotter = MasterCurvePlotterWindow(self, self.state_manager)
-        self.master_curve_plotter.show()
+        self.window().go_to("master")
 
     def identify_stable_regions_button_clicked(self):
-
-        self.noise_stability_plotter = NoiseStabilityWindow(self, self.state_manager)
-        self.noise_stability_plotter.show()
+        self.window().go_to("noise")
 
     def identify_suitable_reference_beads_button_clicked(self):
-        bead_specs = self.state_manager.get_state("bead_specs")
-        bead_types = bead_specs["Type"]
-        nref = (bead_types == BeadType.REFERENCE).sum()
-        if nref == 0:
-            QMessageBox.critical(
-                self,
-                "Error",
-                "No reference beads selected. Select some reference beads",
-            )
-            return
-
-        self.refplotter = RefPlotterWindow(self, self.state_manager)
-        self.refplotter.show()
+        go_to = getattr(self.window(), "go_to", None)  # the Reference beads page of the main window
+        if go_to is not None:
+            go_to("reference")
 
     def get_force_calibration_status(self):
         waiting = []
@@ -792,10 +755,12 @@ class FCWindow(QWidget):
         if sm.get_state("axis") == 2 and not need_ext:
             return  # z fits would be redone after the offsets change z
         try:
-            measurements = prepare_multibeadmeasurement(sm)
+            measurements = measurements_or_build(sm, self.worker_manager, self._precompute_timer.start)
         except Exception as error:
             self.precompute_label.setText(f"Background fits not started: {error}")
             return
+        if measurements is None:
+            return  # built in a worker first; this runs again when that is done
         self.worker_manager.run_async(
             precompute_fits, measurements, need_ext,
             lambda: self._precompute_generation != generation,

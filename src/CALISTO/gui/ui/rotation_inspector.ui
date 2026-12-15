@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>RotationInspector</class>
+ <widget class="QWidget" name="RotationInspector">
+  <property name="accessibleName">
+   <string>Rotation test settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="inspectorLayout">
+   <item>
+    <widget class="QGroupBox" name="filesGroup">
+     <property name="title">
+      <string>Rotation test</string>
+     </property>
+     <layout class="QGridLayout" name="filesLayout">
+      <item row="0" column="0">
+       <widget class="QPushButton" name="traceButton">
+        <property name="text">
+         <string>Trace File…</string>
+        </property>
+        <property name="toolTip">
+         <string>Bead positions of the rotation test (.txt or HDF5). You can also drop it on the window.</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QLabel" name="traceLabel">
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
+          <horstretch>1</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+        <property name="text">
+         <string>No file chosen</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QPushButton" name="motorButton">
+        <property name="text">
+         <string>Motor File…</string>
+        </property>
+        <property name="toolTip">
+         <string>Magnet position and rotation of the rotation test (.txt). Not needed for HDF5.</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QLabel" name="motorLabel">
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
+          <horstretch>1</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+        <property name="text">
+         <string>No file chosen</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0" colspan="2">
+       <widget class="QCheckBox" name="maskCheck">
+        <property name="text">
+         <string>Mask glitches</string>
+        </property>
+        <property name="toolTip">
+         <string>Replace tracking glitches in each bead's trace before classifying and plotting</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="beadGroup">
+     <property name="title">
+      <string>Selected bead</string>
+     </property>
+     <layout class="QVBoxLayout" name="beadLayout">
+      <item>
+       <layout class="QVBoxLayout" name="typeLayout">
+        <item>
+         <widget class="QRadioButton" name="nickedButton">
+          <property name="text">
+           <string>Nicked</string>
+          </property>
+          <property name="toolTip">
+           <string>Height does not change when the magnet turns (1)</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QRadioButton" name="supercoilableButton">
+          <property name="text">
+           <string>Supercoilable</string>
+          </property>
+          <property name="toolTip">
+           <string>Height drops with turns at low force only (2)</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QRadioButton" name="multipleButton">
+          <property name="text">
+           <string>Multiple tethered</string>
+          </property>
+          <property name="toolTip">
+           <string>Height changes with turns at low and high force (3)</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="reasonLabel">
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="suggestButton">
+     <property name="text">
+      <string>Use Automatic Tether Types</string>
+     </property>
+     <property name="toolTip">
+      <string>Replace your changes with the tether types found from the rotation test</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="inspectorSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QLabel" name="statusLabel">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="continueButton">
+     <property name="text">
+      <string>Continue</string>
+     </property>
+     <property name="default">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>traceButton</tabstop>
+  <tabstop>motorButton</tabstop>
+  <tabstop>maskCheck</tabstop>
+  <tabstop>nickedButton</tabstop>
+  <tabstop>supercoilableButton</tabstop>
+  <tabstop>multipleButton</tabstop>
+  <tabstop>suggestButton</tabstop>
+  <tabstop>continueButton</tabstop>
+ </tabstops>
+ <resources/>
+ <connections/>
+</ui>

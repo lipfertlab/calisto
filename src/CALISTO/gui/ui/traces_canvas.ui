@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>TracesCanvas</class>
+ <widget class="QWidget" name="TracesCanvas">
+  <layout class="QVBoxLayout" name="canvasLayout">
+   <item>
+    <widget class="QLabel" name="titleLabel">
+     <property name="text">
+      <string>Traces</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="subtitleLabel">
+     <property name="text">
+      <string>No beads yet</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="centreNote">
+     <property name="text">
+      <string>X and Y are drawn relative to each bead's median position; Z is drawn as recorded. The y axes leave out the most extreme 0.1 % of the shown points, usually tracking glitches; drag the plot up or down to see them.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QWidget" name="plotHolder" native="true">
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>360</height>
+      </size>
+     </property>
+     <property name="accessibleName">
+      <string>Magnet position and the X, Y and Z traces of the shown beads</string>
+     </property>
+     <layout class="QVBoxLayout" name="plotLayout">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+     </layout>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

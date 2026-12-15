@@ -12,6 +12,9 @@ from itertools import cycle
 import sys
 
 
+from .pages.common import PalettePlot
+from PySide6.QtGui import QPalette
+from .plotstyle import EMPHASIS_WIDTH, LINE_WIDTH
 from ..engines.engine import BeadType
 
 from ..engines import magposplotter_engine as engine
@@ -43,7 +46,7 @@ class MagPosPlotterWindow(QWidget):
         # self.zplotter.getViewBox().sigRangeChanged.connect(self.update_plot_ranges)
 
     def create_plotter(self):
-        plotter = pyg.PlotWidget()
+        plotter = PalettePlot(time_axis=True)
         plotter.setLabel("bottom", "Time (s)")
         plotter.setLabel("left", "Magnet Position (mm)")
         plotter.showGrid(x=True, y=True)
@@ -127,7 +130,7 @@ class MagPosPlotterWindow(QWidget):
         full = self.plotter.plot(
             time,
             magpos,
-            pen=pyg.mkPen((0, 0, 0), width=1),
+            pen=pyg.mkPen(QPalette().color(QPalette.ColorRole.Text), width=LINE_WIDTH),
             autoDownsample=True,
             downsample=10,
         )
