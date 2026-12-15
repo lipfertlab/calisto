@@ -253,8 +253,15 @@ class MLEfit(MCMC):
         # Log likelihood
         self.gd = Gamma_Distribution(shape,y)
         self.logL = lambda p: self.gd.logpdf(self.func(*p)).sum()
-        # Negative log likelihood
-        self.negLL =  lambda p: -self.logL(p)
+        # Negative log likelihood (plus the prior on one parameter, if any: maximum a posteriori)
+        prior = getattr(self, "prior", None)
+        if prior is None:
+            self.negLL = lambda p: -self.logL(p)
+        else:
+            i, mu, s = prior
+            # cov = 2 H^-1 below (the likelihood of correlated AV/HV/PSD points counts each point twice),
+            # so the prior enters with weight 2: its information on p[i] is then exactly 1/s^2
+            self.negLL = lambda p: -self.logL(p) + (p[i] - mu) ** 2 / s ** 2
         # Minimize negative log likelihood
         self.fit = minimize(self.negLL,x0=self.guess,method = 'Nelder-Mead',**minimizer_kwargs)
         # Save minimizer fit results
@@ -291,6 +298,11 @@ class MLEfit(MCMC):
         for i,p in enumerate(self.names):
             results['%s'%p] = self.params[i]
             results['%s_error'%p] = self.std_errors[i]
+        if prior is not None:  # tracking noise as a standard deviation per frame, and its distance from the prior
+            i, mu, s = prior
+            results['e'] = float(np.exp(0.5 * self.params[i]))
+            results['e_error'] = 0.5 * results['e'] * float(self.std_errors[i])
+            results['noise_pull'] = float((self.params[i] - mu) / s)
         # Calculate fit support and p-value
         ks = stats.kstest(residuals,'chi2',args=(self.nfree,))
         self.support,self.p = ks

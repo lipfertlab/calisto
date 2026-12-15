@@ -93,6 +93,9 @@ def current_stability(state_manager):
         return None
     if "bounds" in s and not np.array_equal(s["bounds"], plateau_bounds(plateaus)):  # sessions saved before have none
         return None
+    magnetic = np.flatnonzero(specs["Type"].to_numpy() == BeadType.MAGNETIC)
+    if "beads" in s and not np.array_equal(s["beads"], magnetic):  # same count, other beads
+        return None
     return s
 
 
@@ -121,12 +124,14 @@ def plateau_traces(bead_pos, axis, plateau, pid, types, use, inclusion, referenc
 def run_noise_test(bead_pos, axis, plateaus, types, use, inclusion, reference_clean, fs):
     """Noise test of every magnetic bead at every plateau (plain data in and out, for a worker).
 
-    Returns {"method", "stable", "alpha", "tau", "n_averaged"}, each array magnetic beads x plateaus.
+    Returns {"method", "stable", "alpha", "tau", "n_averaged"}, each array magnetic beads x plateaus, plus
+    "bounds" (plateau_bounds) and "beads" (positions of the magnetic beads in the bead table).
     """
     magnetic = np.flatnonzero(np.asarray(types) == BeadType.MAGNETIC)
     shape = (len(magnetic), len(plateaus))
     out = {"method": TEST_NAME, "stable": np.zeros(shape, bool), "alpha": np.full(shape, np.nan),
-           "tau": np.full(shape, np.nan), "n_averaged": np.zeros(shape, int), "bounds": plateau_bounds(plateaus)}
+           "tau": np.full(shape, np.nan), "n_averaged": np.zeros(shape, int), "bounds": plateau_bounds(plateaus),
+           "beads": magnetic}
     for pid, pl in enumerate(plateaus):
         traces, _ = plateau_traces(bead_pos, axis, pl, pid, types, use, inclusion, reference_clean)
         for rid, bid in enumerate(magnetic):

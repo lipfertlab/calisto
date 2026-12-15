@@ -16,6 +16,7 @@ import numpy as np
 from warnings import warn
 from collections.abc import MutableMapping
 from .mtstats import mean_with_error, skewnorm_mle_fit
+from .reference_engine import noise_prior
 
 
 class FileType(Enum):
@@ -223,6 +224,7 @@ class SingleBeadMeasurement:
         self._extension = None
         self._EoMparams = {}
         self._eom_options = None
+        self.noise_prior = None  # (mu, s) on ln of the white tracking-noise variance, from the reference beads
         self._force = {}
 
     def copy(self):
@@ -314,7 +316,7 @@ class SingleBeadMeasurement:
             )
 
         kT = self.kT if kT is None else float(kT)
-        options = (kT, correct_tracking_error)
+        options = (kT, correct_tracking_error, getattr(self, "noise_prior", None))
         if self.outdated["eom"] or self._eom_options != options:
             self._EoMparams.clear()
             self._force.clear()
@@ -345,9 +347,11 @@ class SingleBeadMeasurement:
 
         try:
             est = estimator(self.trace[self.ax], fsample=self.fs)
-            est.mlefit(
-                radius=self.radius, tracking_error=correct_tracking_error, kT=kT
-            )
+            prior = getattr(self, "noise_prior", None)
+            if prior is not None:  # white tracking noise fitted with its prior from the reference beads
+                est.mlefit(radius=self.radius, kT=kT, noise_prior=prior)
+            else:
+                est.mlefit(radius=self.radius, tracking_error=correct_tracking_error, kT=kT)
         except (ZeroDivisionError, ValueError, FloatingPointError) as error:
             # e.g. a plateau too short for AV/HV; callers treat LinAlgError as one failed fit
             raise np.linalg.LinAlgError(f"Fit failed: {error}") from error
@@ -672,9 +676,12 @@ class MultiBeadMeasurement(MutableMapping):
         else:
             raise Exception("Reference trace parsing error.")
 
+        refs = reftraces if len(self.reference_traces.shape) == 3 else reftrace[None]
+        self.noise_prior = noise_prior(refs[:, self.ax, :])
         for bead in self.bead.values():
             if not bead.refbead and ((not onlygoodbeads) or bead.good):
                 bead.subtract_reference(reftrace)
+                bead.noise_prior = self.noise_prior
 
         self.ref_subtracted = True
 

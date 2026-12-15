@@ -65,14 +65,14 @@ def set_workers(n):
         if old is not None and not busy:
             _pool = None
     if old is not None and not busy:
-        old.shutdown(wait=False, cancel_futures=True)
+        old.shutdown(wait=False)  # survey and offset jobs share the pool without counting as busy: let them finish
 
 
 def _pool_executor():
     global _pool
     wanted = WORKERS or automatic_workers()
     if _pool is not None and _pool._max_workers != wanted and not _inflight:
-        _pool.shutdown(wait=False, cancel_futures=True)
+        _pool.shutdown(wait=False)  # queued survey and offset jobs still finish
         _pool = None
     if _pool is None:
         workers = wanted
@@ -96,7 +96,7 @@ def _fit_bead(bead, need_ext, methods):
 
 def _missing(bead, need_ext):
     ext = need_ext and (bead._extension is None or bead.outdated["ext"])
-    stale = bead.outdated["eom"] or bead._eom_options != (bead.kT, False)
+    stale = bead.outdated["eom"] or bead._eom_options != (bead.kT, False, getattr(bead, "noise_prior", None))
     methods = tuple(m for m in FORCE_METHODS if stale or m not in bead._EoMparams)
     return ext, methods
 
@@ -125,7 +125,7 @@ def fill_caches(beads, need_ext=True, progress=None, cancelled=lambda: False):
     pending, keys = {}, {}
     with _inflight_lock:
         for bead, ext, methods in jobs:
-            settings = (bead.fs, bead.ax, bead.radius, bead.kT)
+            settings = (bead.fs, bead.ax, bead.radius, bead.kT, getattr(bead, "noise_prior", None))
             key = (id(bead), id(bead.trace), settings, ext, methods)
             entry = _inflight.get(key)
             if entry is None or entry[0].cancelled():
@@ -148,7 +148,7 @@ def fill_caches(beads, need_ext=True, progress=None, cancelled=lambda: False):
                     continue
                 ext, eom, eom_options = future.result()
                 done += 1
-                if (bead.fs, bead.ax, bead.radius, bead.kT) != settings:
+                if (bead.fs, bead.ax, bead.radius, bead.kT, getattr(bead, "noise_prior", None)) != settings:
                     continue
                 if ext is not None and bead.trace is trace:
                     bead._extension = ext

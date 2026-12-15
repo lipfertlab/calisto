@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QLabel, QListWidgetItem, QMessageBox, QSizePolicy
                                QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from .pages.data import DataPage
+from .worker import WorkerManager
 from .pages.plateaus import PlateausPage
 from .pages.forces import ForcesPage
 from .pages.master import MasterPage
@@ -103,6 +104,16 @@ def calisto_version():
     except PackageNotFoundError:
         return "unknown"
 
+
+
+def _delete_when_idle(widget):
+    """Delete a replaced page once its background threads have ended: deleting a running QThread aborts."""
+    running = {t for manager in widget.findChildren(WorkerManager) for t in manager.retire()}
+    if not running:
+        widget.deleteLater()
+        return
+    for thread in running:
+        thread.finished.connect(lambda t=thread: (running.discard(t), running or _delete_when_idle(widget)))  # recheck: the page may have started more work
 
 class MainWindow(QObject):
     """Owns the window loaded from mainwindow.ui (QUiLoader cannot fill a subclass)."""
@@ -256,7 +267,7 @@ class MainWindow(QObject):
         self.pages[key] = widget
         if old is not widget:
             old.close()
-            old.deleteLater()
+            _delete_when_idle(old)
 
     def _controls_page(self, key):
         """Step page = the hub's input box on top, the view (or a hint) below."""
@@ -276,7 +287,7 @@ class MainWindow(QObject):
             page.layout().replaceWidget(page.view, widget)
             if page.view is not widget:
                 page.view.close()
-                page.view.deleteLater()
+                _delete_when_idle(page.view)
             page.view = widget
         else:
             self._set_page(key, widget)

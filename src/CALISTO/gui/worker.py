@@ -7,7 +7,7 @@ This module provides Worker classes and utilities to execute long-running
 computations asynchronously, preventing the GUI from freezing.
 """
 
-from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal, Slot, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QThread, Signal, Slot, Qt
 import traceback
 from typing import Callable, Any, Optional
 
@@ -85,6 +85,28 @@ class ProgressWorker(Worker):
 WORKER_STACK_SIZE = 8 * 1024 * 1024  # main-thread default on macOS and Linux
 
 
+_orphans = {}  # running threads of closed windows, owned by the application until they end
+
+
+def _adopt(thread):
+    """Give a running thread (and its worker) to the application, so deleting the window that started it
+    cannot destroy it while it runs (Qt aborts); at quit the application waits for it."""
+    app = QCoreApplication.instance()
+    if app is None or thread in _orphans:
+        return
+    if not getattr(app, "_calisto_waits_orphans", False):
+        app.aboutToQuit.connect(_wait_orphans)
+        app._calisto_waits_orphans = True
+    thread.setParent(app)
+    _orphans[thread] = True
+    thread.finished.connect(lambda: _orphans.pop(thread, None))
+
+
+def _wait_orphans():
+    for thread in list(_orphans):
+        thread.wait()
+
+
 class WorkerManager(QObject):
     """
     Manages worker threads and provides convenience methods.
@@ -104,6 +126,9 @@ class WorkerManager(QObject):
         self.parent_widget = parent_widget
         self.active_threads = []
         self.active_workers = []
+        self.retired = False  # owner closed or replaced: no new work
+        if parent_widget is not None:
+            parent_widget.installEventFilter(self)  # a closed window shown again works again
         app = QCoreApplication.instance()
         if app is not None:  # a QThread destroyed while running aborts the app: let running work end first
             app.aboutToQuit.connect(self.wait_all)
@@ -159,6 +184,8 @@ class WorkerManager(QObject):
             "result": on_result, "error": on_error,
             "finished": on_finished, "progress": on_progress,
         }
+        if self.retired:
+            return None, None
         thread = QThread(self.parent_widget)  # Set parent to keep thread alive
         # macOS gives secondary threads 512 KB; OpenBLAS (np.linalg.inv) needs more and dies with SIGBUS
         thread.setStackSize(WORKER_STACK_SIZE)
@@ -247,13 +274,31 @@ class WorkerManager(QObject):
             else:
                 thread.wait(timeout_ms)
     
+    def retire(self):
+        """The owner is being replaced: drop the callbacks of running work (its results belong to the old
+        page) and return the threads still running. No new work starts afterwards."""
+        self.retired = True
+        for worker in self.active_workers:
+            worker.callbacks = dict.fromkeys(worker.callbacks, lambda *_: None)
+        running = [t for t in self.active_threads if t.isRunning()]
+        for thread in running:
+            _adopt(thread)
+        return running
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Show:
+            self.retired = False
+        return False
+
     def has_active_workers(self) -> bool:
         """Check if there are any active workers."""
         return len(self.active_workers) > 0
     
     def cleanup(self):
-        """Clean up all threads (call this when closing the window)."""
-        self.wait_all(timeout_ms=3000)
+        """The window is closing: stop new work and drop pending callbacks, without blocking the GUI.
+        Its threads end on their own; the owner is deleted only after that (mainwindow._delete_when_idle),
+        and at quit aboutToQuit waits for them."""
+        self.retire()
 
 
 def run_in_thread(

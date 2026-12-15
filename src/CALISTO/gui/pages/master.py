@@ -170,6 +170,7 @@ class MasterPage(QWidget):
         self.refresh()
 
     def closeEvent(self, event):
+        self._run += 1  # running fits stop early
         self.worker_manager.cleanup()
         event.accept()
 

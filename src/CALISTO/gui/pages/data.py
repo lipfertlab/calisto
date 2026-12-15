@@ -257,21 +257,22 @@ class DataPage(QWidget):
             previous = None
         self._fill_setups(previous)
         if previous:
-            self._setup_changed(previous)
+            # the setup in use was edited (e.g. its unit factors): the loaded files must be read again
+            self._setup_changed(previous, reload=(old or {}).get(previous) != config.get(previous))
         else:
             self.state_manager.delete_state("config_setup")
 
-    def _setup_changed(self, setup):
+    def _setup_changed(self, setup, reload=False):
         if not setup:
             return
         before, ValueEdit.applying = ValueEdit.applying, True  # its default axis belongs to the setup's step
         try:
-            self._change_setup(setup)
+            self._change_setup(setup, reload)
         finally:
             ValueEdit.applying = before
 
-    def _change_setup(self, setup):
-        changed = setup != self.state_manager.get_state("config_setup")
+    def _change_setup(self, setup, reload=False):
+        changed = reload or setup != self.state_manager.get_state("config_setup")
         self.state_manager.set_state("config_setup", setup)
         if changed:
             for role, path in list(self._paths.items()):  # unit factors changed: read the files again
@@ -327,6 +328,7 @@ class DataPage(QWidget):
         c.beadTable.setRowCount(0)
         self.state_manager.delete_state("bead_survey")
         self._survey_run = getattr(self, "_survey_run", 0) + 1  # results of older runs are dropped
+        self._survey_error = None
         if getattr(self, "_survey_partial", None) is not None:
             self._survey_partial.cancelled = True  # stop the older run early
         ready = all(state.get(k) is not None for k in ("bead_pos", "time", "mag_pos", "mag_time", "fsample"))
@@ -339,7 +341,8 @@ class DataPage(QWidget):
                 survey, beads, state["time"], state["mag_time"], state["mag_pos"], state["fsample"],
                 state.get("bead_type"), out=partial, use_progress=True,
                 on_progress=lambda *_: run == self._survey_run and self._fill_survey(partial),
-                on_result=lambda r: run == self._survey_run and self._survey_done(r))
+                on_result=lambda r: run == self._survey_run and self._survey_done(r),
+                on_error=lambda msg, _tb: run == self._survey_run and self._survey_failed(msg))
 
     def _stop_survey(self):
         if self._survey_partial is not None:
@@ -350,6 +353,12 @@ class DataPage(QWidget):
             return
         self.state_manager.set_state("bead_survey", result)
         self._fill_survey(result)
+
+    def _survey_failed(self, msg):
+        """The bead check could not run: say so and let the user continue; bead types are then set by hand."""
+        self._survey_error = msg
+        self.canvas.beadHeader.setText(f"Beads · bead check failed: {msg}. Set the bead types on the next pages.")
+        self._state_changed(self.state_manager._state)
 
     def _fill_survey(self, result):
         """Show what is ready: numbers bead by bead, then types and notes; '…' for the rest."""
@@ -424,7 +433,7 @@ class DataPage(QWidget):
         if state.get("mag_pos") is None and state.get("bead_pos") is None:
             c.canvasStack.setCurrentWidget(c.emptyPage)
         missing = [text for key, text in REQUIRED.items() if state.get(key) is None]
-        if not missing and state.get("bead_survey") is None:
+        if not missing and state.get("bead_survey") is None and not getattr(self, "_survey_error", None):
             missing.append("the bead check (running)")
         ui.continueButton.setEnabled(not missing)
         if missing:
@@ -454,5 +463,6 @@ class DataPage(QWidget):
         QMessageBox.warning(self, "Data Do Not Match", msg)
 
     def closeEvent(self, event):
+        self._stop_survey()
         self.worker_manager.cleanup()
         event.accept()

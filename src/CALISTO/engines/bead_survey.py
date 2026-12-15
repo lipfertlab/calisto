@@ -119,6 +119,9 @@ def survey(beads, time, mag_time, mag_pos, fsample, file_types=None, out=None, p
     from .parallel_fits import _pool_executor  # shared worker processes
 
     w = max(4, int(round(WINDOW_S * fsample)))
+    if len(time) < 4:
+        raise ValueError(f"the recording has only {len(time)} frames")
+    w = min(w, len(time))  # recordings shorter than one window: a single window over all of it
     step = max(1, int(round(STEP_S * fsample)))
     mag = np.interp(time, mag_time, mag_pos)
     still, mag_med = magnet_still(mag, w, step)

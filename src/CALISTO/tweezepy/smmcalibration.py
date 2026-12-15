@@ -15,6 +15,7 @@ Created on Mon May  4 11:51:23 2020
 Author: Ian L. Morgan
 email: ilmorgan@ucsb.edu
 """
+import autograd.numpy as anp
 import numpy as np
 
 
@@ -184,8 +185,11 @@ class calibration(MLEfit):
         kappa=None,
         tracking_error=False,
         epsilon=None,
+        log_noise=False,
     ):
-        if gamma and kappa and tracking_error:
+        if log_noise:  # white tracking noise fitted as lnv = ln(e^2) (prior on lnv; e = 0 is not a stuck start)
+            func2 = lambda g, k, lnv: func(g, k, anp.exp(0.5 * lnv))
+        elif gamma and kappa and tracking_error:
             func2 = lambda e: func(gamma, kappa, e)
         elif gamma and tracking_error:
             func2 = lambda k, e: func(gamma, k, e)
@@ -218,6 +222,7 @@ class calibration(MLEfit):
         pedantic=True,
         scale_covar=False,
         minimizer_kwargs=None,
+        noise_prior=None,
     ):
         """
         Estimate parameters and uncertainties via maximum likelihood estimation.
@@ -229,6 +234,10 @@ class calibration(MLEfit):
             by default 'lansdorpPSD' for PSD and 'SMMAV' for AV
         tracking_error : bool, optional
             Incorporate tracking errors, by default False
+        noise_prior : (float, float), optional
+            (mu, s): fit the white tracking-noise variance per frame as lnv = ln(e^2) with a normal prior
+            N(mu, s) on lnv (log-normal on e^2); the fit is then the maximum a posteriori. Implies
+            tracking_error; gamma, kappa and epsilon must not be fixed.
         guess : list, optional
             Initial parameter guesses, by default None
         gamma : float, optional
@@ -271,6 +280,7 @@ class calibration(MLEfit):
                     gamma=gamma,
                     kappa=kappa,
                     tracking_error=tracking_error,
+                    log_noise=noise_prior is not None,
                     epsilon=epsilon,
                 )
             else:
@@ -291,6 +301,7 @@ class calibration(MLEfit):
                     gamma=gamma,
                     kappa=kappa,
                     tracking_error=tracking_error,
+                    log_noise=noise_prior is not None,
                     epsilon=epsilon,
                 )
             elif fitfunc == "noiseHV":
@@ -320,6 +331,7 @@ class calibration(MLEfit):
                     gamma=gamma,
                     kappa=kappa,
                     tracking_error=tracking_error,
+                    log_noise=noise_prior is not None,
                     epsilon=epsilon,
                 )
             elif fitfunc == "aliasPSD":
@@ -329,6 +341,7 @@ class calibration(MLEfit):
                     gamma=gamma,
                     kappa=kappa,
                     tracking_error=tracking_error,
+                    log_noise=noise_prior is not None,
                     epsilon=epsilon,
                 )
             else:
@@ -338,6 +351,8 @@ class calibration(MLEfit):
                         "User-provided function requires initial parameter guesses."
                     )
 
+        if noise_prior is not None and (gamma or kappa or epsilon is not None):
+            raise ValueError("noise_prior needs gamma, kappa and the noise all free.")
         self.func = func
         # If no guess provided, make default guess
         if not guess:
@@ -347,9 +362,12 @@ class calibration(MLEfit):
                 guess.pop(0)
             if kappa:
                 guess.pop(1)
-            if tracking_error and epsilon is None:
+            if noise_prior is not None:
+                guess.append(noise_prior[0])  # start at the prior centre
+            elif tracking_error and epsilon is None:
                 guess.append(0.0)
         self.guess = guess
+        self.prior = None if noise_prior is None else (len(guess) - 1, float(noise_prior[0]), float(noise_prior[1]))
         MLEfit.__init__(
             self,
             pedantic=pedantic,

@@ -61,10 +61,8 @@ def SMMHV(t,ts,g,k,e,kT = 4.1):
     """
     tc = np.true_divide(g,k)
     ohv = 2.*kT*tc/(k*t) * (1. + 2.5 * (tc/t)*np.exp(-t/tc) - (tc/t)*np.exp(-2.*t/tc) + (tc/(6.*t))*np.exp(-3.*t/tc) - 5.*tc/(3.*t))
-    if isinstance(e, (int, float,np.float64,np.float32,np.float16,np.int64,np.int32,np.int16,np.int8)):
-        ohv += e/t
-        if e != 0:
-            raise ValueError('e should be an array')
+    if np.ndim(e) == 0:  # white tracking noise, e = standard deviation per frame (same term as the AV)
+        ohv += e*e*ts/t
     else:
         ohv += HV_noise(t,ts,*e)
     return ohv
@@ -100,7 +98,7 @@ def SMMHV_noise(t,ts,g,k,e, e_1, e_2,kT = 4.1):
 
     """
     tc = np.true_divide(g,k)
-    ohv = 2.*kT*tc/(k*t) * (1. + 2.5 * (tc/t)*np.exp(-t/tc) - (tc/t)*np.exp(-2.*t/tc) + (tc/(6.*t))*np.exp(-3.*t/tc) - 5.*tc/(3.*t)) + 0.5*e*e*ts/t + 0.5 * np.log(256/27) * e_1*e_1 + (np.pi*np.pi / 3.) * e_2* e_2 * t / ts
+    ohv = 2.*kT*tc/(k*t) * (1. + 2.5 * (tc/t)*np.exp(-t/tc) - (tc/t)*np.exp(-2.*t/tc) + (tc/(6.*t))*np.exp(-3.*t/tc) - 5.*tc/(3.*t)) + e*e*ts/t + np.log(256/27) * e_1*e_1 + (2. * np.pi*np.pi / 3.) * e_2* e_2 * t / ts  # = HV_noise(t, ts, e_2²/ts, e_1², e²·ts)
     return ohv
 
 def HV_noise(t,ts,h_m2,h_m1,h0):

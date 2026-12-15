@@ -1,1 +1,2 @@
-include src/CALISTO/config.yamlrecursive-include src/CALISTO/gui/ui *.ui
+include src/CALISTO/config.yaml
+recursive-include src/CALISTO/gui/ui *.ui

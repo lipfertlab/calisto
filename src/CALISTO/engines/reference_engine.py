@@ -197,3 +197,96 @@ def _tau(t):
     if t < 1:
         return f"{t * 1000:.0f} ms"
     return f"{t:.2g} s" if t < 100 else f"{t:.0f} s"
+
+
+# Tracking noise ---------------------------------------------------------------------------------------------
+WHITE_WINDOWS = np.arange(1, 9)  # averaging windows (frames) over which the white term is read
+
+
+def _white_variance(d, bad):
+    """sigma^2 (per frame) of the white part of d: least squares of AV(m) = sigma^2/m + b*m, b >= 0, over
+    WHITE_WINDOWS (b absorbs slow noise). Windows touching a masked frame are left out."""
+    c = np.concatenate([[0.0], np.cumsum(np.where(bad, 0.0, d))])
+    cb = np.concatenate([[0], np.cumsum(bad)])
+    ms, av = [], []
+    for m in WHITE_WINDOWS:
+        if len(d) < 4 * m:
+            break
+        a = (c[m:] - c[:-m]) / m
+        ok = (cb[m:] - cb[:-m]) == 0
+        diff, good = a[m:] - a[:-m], ok[m:] & ok[:-m]
+        if good.sum() > 10:
+            ms.append(m)
+            av.append(0.5 * np.mean(diff[good] ** 2))
+    if len(ms) < 2:
+        return np.nan
+    ms, av = np.asarray(ms, float), np.asarray(av)
+    if not np.all(np.isfinite(av)) or np.any(av <= 0):
+        return np.nan
+    # weighted least squares (relative AV errors about equal: weight 1/AV), 2x2 normal equations in closed
+    # form: no LAPACK in fit workers (macOS Accelerate deadlocks in threads)
+    a, b = 1 / (ms * av), ms / av
+    one = np.ones_like(av)
+    saa, sab, sbb, sa, sb = a @ a, a @ b, b @ b, a @ one, b @ one
+    det = saa * sbb - sab * sab
+    white = (sa * sbb - sb * sab) / det if det > 0 else np.nan
+    slow = (sb * saa - sa * sab) / det if det > 0 else -1.0
+    if not slow > 0:  # no slow part: white only
+        white = sa / saa
+    return max(white, 0.0)
+
+
+def bead_variances(residual_variance):
+    """sigma_i^2 of N beads from v_i = Var(r_i - mean r), which is sigma_i^2 (1 - 2/N) + sum_j sigma_j^2 / N^2:
+    sum_j sigma_j^2 = N/(N-1) sum_i v_i, then sigma_i^2 = (v_i - sum/N^2) N/(N-2). Two beads cannot be told
+    apart: each gets half the sum. Negative estimates are set to 0."""
+    v = np.asarray(residual_variance, dtype=float)
+    n = len(v)
+    total = n / (n - 1) * v.sum()
+    if n == 2:
+        return np.full(2, total / 2)
+    return np.clip((v - total / n**2) * n / (n - 2), 0, None)
+
+
+def tracking_noise(clean, masks, plateaus):
+    """Per-frame tracking-noise variance (nm^2) of each reference bead, per plateau and axis:
+    array (plateaus, axes, beads). clean/masks from masked_positions. The white part of each bead's residual
+    from the reference mean (common drift cancels) is converted to the bead's own variance (bead_variances)."""
+    n = clean.shape[1]
+    out = np.full((len(plateaus), clean.shape[2], n), np.nan)
+    if n < 2:
+        return out
+    for p, frames in enumerate(plateaus):
+        for ax in range(clean.shape[2]):
+            x = clean[frames, :, ax]
+            bad = masks[frames, :, ax].any(axis=1)  # the mean is affected by a glitch on any bead
+            residual = x - x.mean(axis=1, keepdims=True)
+            v = [_white_variance(residual[:, i], bad) for i in range(n)]
+            out[p, ax] = bead_variances(v)
+    return out
+
+
+PRIOR_MIN_WIDTH = np.log(2.0)  # the prior allows a magnetic bead's noise variance to differ by a factor 2
+
+
+def noise_prior(reference_traces):
+    """Prior (mu, s) on ln(sigma_b^2), the white tracking-noise variance per frame of a magnetic bead after
+    the reference mean is subtracted, from the reference beads of one plateau and axis
+    (reference_traces: beads x frames, the beads that make up the subtracted mean).
+    Centre: a typical bead's own noise (median of the references) plus the noise the mean adds,
+    sum sigma_i^2 / N^2. Width: spread of ln sigma_i^2 over the references, at least PRIOR_MIN_WIDTH.
+    None with fewer than two reference beads (the noise cannot be measured)."""
+    x = np.asarray(reference_traces, dtype=float)
+    n = x.shape[0]
+    if n < 2:
+        return None
+    residual = x - x.mean(axis=0)
+    no_mask = np.zeros(x.shape[1], dtype=bool)  # shortcut: glitches are already interpolated in the traces fitted
+    sigma2 = bead_variances([_white_variance(r, no_mask) for r in residual])
+    if not np.isfinite(sigma2).all() or sigma2.sum() <= 0:
+        return None
+    centre = np.median(sigma2) + sigma2.sum() / n**2
+    logs = np.log(sigma2[sigma2 > 0])
+    spread = MAD_TO_SD * np.median(np.abs(logs - np.median(logs))) if logs.size > 2 else 0.0
+    return float(np.log(centre)), float(max(PRIOR_MIN_WIDTH, spread))
+
