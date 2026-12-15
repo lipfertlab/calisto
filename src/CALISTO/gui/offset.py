@@ -307,7 +307,7 @@ class OffsetPlotterWindow(QWidget):
 
         if method == "Minimum":
             try:
-                offset = engine.get_minimum_offset(trace)
+                offset = engine.get_minimum_offset(trace, engine.state_smoothing(self.state_manager))
             except ValueError as e:
                 QMessageBox.warning(self, "Offset", str(e))
                 return

@@ -30,24 +30,32 @@ SOURCE_NAMES = {OffsetType.OFFSET_DATA: "Offset recording", OffsetType.OFFSET_CO
 
 
 def recording_traces(rawdata, time, specs, mask):
-    """Background job: reference-subtracted z of every bead in the offset recording."""
-    return oe.offset_traces(rawdata, time, specs, mask)
+    """Background job: reference-subtracted z of every bead in the offset recording, and the smoothing of the
+    Minimum method from its reference beads (None with fewer than two)."""
+    return (oe.offset_traces(rawdata, time, specs, mask),
+            oe.reference_smoothing(oe.reference_z(rawdata, time, specs, mask)))
 
 
-def recording_offsets(traces, beads, out, progress_callback=None):
+def recording_offsets(traces, beads, out, smoothing=None, progress_callback=None):
     """Background job: Minimum, GMM and u_stat of each bead, filled into `out` as beads finish."""
     def done(bead, result):
         out[bead] = result
         if progress_callback:
             progress_callback(int(100 * len(out) / max(len(beads), 1)), str(bead))
-    oe.bead_offsets(traces, beads, done)
+    oe.bead_offsets(traces, beads, done, smoothing)
     return out
 
 
-def trace_envelopes(time, trace):
-    """Background job: zoom pyramids of the trace and of the smoothed trace the Minimum method uses."""
-    smooth = oe.smoothed_trace(trace)
-    return Envelope(time, trace), smooth, Envelope(time, smooth), oe.minimum_smoothing(trace)
+def trace_envelopes(time, trace, smoothing=None):
+    """Background job: zoom pyramids of the trace and of the moving average the Minimum method uses, and
+    (window, u, from references) of that average; NaN and None for a trace with tracking gaps."""
+    trace = np.asarray(trace, dtype=float)
+    if not np.isfinite(trace).all():
+        smooth, used = np.full(trace.shape, np.nan), None
+    else:
+        used = (*smoothing, True) if smoothing else (*oe.own_smoothing(trace), False)
+        smooth = oe.moving_average(trace, used[0])
+    return Envelope(time, trace), smooth, Envelope(time, smooth), used
 
 
 class OffsetEdit(QUndoCommand):
@@ -76,6 +84,7 @@ class OffsetsPage(QWidget):
         self.undo_stack = undo_stack if undo_stack is not None else QUndoStack(self)
         self.worker_manager = WorkerManager(self)
         self.traces = None       # reference-subtracted z of the offset recording (frames, beads)
+        self.smoothing = None    # (window, u_track) of the Minimum method from the reference beads
         self.results = {}        # bead -> (Minimum, GMM, u_stat), filled as beads finish
         self.envelopes = {}      # bead -> Envelope of its offset trace
         self.table_offsets = None  # offsets of all beads from the last offset table
@@ -262,17 +271,17 @@ class OffsetsPage(QWidget):
         self.worker_manager.run_async(
             recording_traces, sm.get_state("offset_rawdata"), sm.get_state("offset_time"), self._specs().copy(),
             inputs[2],
-            on_result=lambda traces: run == self._run and self._traces_ready(traces),
+            on_result=lambda result: run == self._run and self._traces_ready(*result),
             on_error=lambda msg, _tb: self.ui.statusLabel.setText(f"The offset recording could not be read: {msg}"))
 
-    def _traces_ready(self, traces):
-        self.traces, self.results, self.envelopes = traces, {}, {}
+    def _traces_ready(self, traces, smoothing):
+        self.traces, self.smoothing, self.results, self.envelopes = traces, smoothing, {}, {}
         self.state_manager.set_state("offset_traces", traces)
         beads = [int(b) for b in self._magnetic()]
         run, out = self._run, {}
         self._show()
         self.worker_manager.run_async(
-            recording_offsets, traces, beads, out, use_progress=True,
+            recording_offsets, traces, beads, out, smoothing, use_progress=True,
             on_progress=lambda _p, bead: run == self._run and self._bead_ready(int(bead), out),
             on_result=lambda _: run == self._run and self._all_ready(out),
             on_error=lambda msg, _tb: self.ui.statusLabel.setText(f"Offsets could not be found: {msg}"))
@@ -469,7 +478,8 @@ class OffsetsPage(QWidget):
             return notes
         table = None
         if self.traces is not None and len(self.results) == len(self._magnetic()) and len(self.results):
-            table = oe.offset_table(self.traces, specs, [self.results[int(b)] for b in self._magnetic()])
+            table = oe.offset_table(self.traces, specs, [self.results[int(b)] for b in self._magnetic()],
+                                    smoothing=self.smoothing)
             table = table.set_index("#Bead_ID")
         for bead in self._magnetic():
             parts = []
@@ -619,7 +629,7 @@ class OffsetsPage(QWidget):
             return
         run = self._run
         time = self.state_manager.get_state("offset_time")
-        self.worker_manager.run_async(trace_envelopes, time, self.traces[:, bead],
+        self.worker_manager.run_async(trace_envelopes, time, self.traces[:, bead], self.smoothing,
                                       on_result=lambda built: run == self._run and self._envelope_ready(bead, built))
 
     def _envelope_ready(self, bead, built):
@@ -635,10 +645,14 @@ class OffsetsPage(QWidget):
         if smoothing is None or time is None or len(time) < 2:
             label.setText("")
             return
-        tau, window = smoothing
-        seconds = tau * float(np.median(np.diff(time)))
-        label.setText(f"Minimum: smoothed over τ* = {QLocale().toString(seconds, 'g', 3)} s "
-                      f"(window {window} frames)")
+        window, u, from_references = smoothing
+        loc = QLocale()
+        seconds = window * float(np.median(np.diff(time)))
+        source = "reference beads" if from_references else "this bead (no reference beads)"
+        label.setText(f"Minimum: moving average over {loc.toString(seconds, 'g', 3)} s ({window} frames), "
+                      f"from the {source}; tracking error left ±{loc.toString(u, 'f', 2)} nm")
+        label.setToolTip("The window is where the Allan variance of the reference beads, each minus their mean, "
+                         "is smallest: averaging longer no longer reduces the tracking error.")
 
     def _plot_trace(self, bead, built):
         envelope, smooth, smooth_envelope, _smoothing = built
