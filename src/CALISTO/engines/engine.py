@@ -370,7 +370,8 @@ class SingleBeadMeasurement:
 
         Refits on every call (the PSD data has N/2 points, too large to keep for
         every bead and plateau). A failed fit gives status "fit failed" and the
-        reason, with the trace still included. Fits without tracking error.
+        reason, with the trace still included. With reference beads the fit includes the white
+        tracking noise (e, e_error in nm per frame; noise_pull against its prior), else these are NaN.
         """
         trace = self.trace[self.ax]
         ext = self.get_extension()
@@ -391,6 +392,7 @@ class SingleBeadMeasurement:
         record.update({key: est.results[key] for key in ("g", "g_error", "chi2", "redchi2", "p-value")})
         record.update(k=kappa[0], k_error=kappa[1], force=force[0], force_error=force[1],
                       n_points=len(est.data["x"]))
+        record.update({key: est.results.get(key, np.nan) for key in ("e", "e_error", "noise_pull")})
         return record
 
     def get_force(self, method, correct_tracking_error=False):

@@ -552,16 +552,21 @@ def export_all_bead_data(path, state_manager):
             for method in ("PSD", "AV", "HV"):
                 error = ""
                 try:
-                    (k, k_err), (g, g_err), _ = bead.get_EoM_parameters(method)
+                    (k, k_err), (g, g_err), params = bead.get_EoM_parameters(method)
                     force, force_err = bead.get_force(method)
                 except np.linalg.LinAlgError as failure:  # failed fit: NaN, the other methods are still exported
                     k = k_err = g = g_err = force = force_err = np.nan
+                    params = {}
                     error = str(failure) or "fit failed"
                 bead_data.update({
                     f"Fit_Error_{method}": error,
                     f"Force_{method}": force, f"Force_Error_{method}": force_err,
                     f"Kappa_{method}": k, f"Kappa_Error_{method}": k_err,
                     f"Gamma_{method}": g, f"Gamma_Error_{method}": g_err,
+                    # white tracking noise per frame (nm) fitted with its reference-bead prior; NaN without one
+                    f"Tracking_Noise_{method}": params.get("e", np.nan),
+                    f"Tracking_Noise_Error_{method}": params.get("e_error", np.nan),
+                    f"Tracking_Noise_Pull_{method}": params.get("noise_pull", np.nan),
                 })
             for method, check in checks[bead_id]["methods"].items():
                 bead_data.update({
@@ -944,6 +949,26 @@ def _gamma_warning(bid, check):
             "page": "forces", "bead": bid}
 
 
+NOISE_PULL_LIMIT = 3.0  # median pull of a bead's tracking noise against the reference-bead prior
+
+
+def _noise_warning(bid, rows):
+    """None, or the warning for a used bead whose fitted tracking noise does not match the reference beads
+    (median pull over its used plateaus and the methods beyond NOISE_PULL_LIMIT)."""
+    pulls = rows[[f"Tracking_Noise_Pull_{m}" for m in FORCE_METHODS]].to_numpy(float).ravel()
+    pulls = pulls[np.isfinite(pulls)]
+    if not pulls.size or abs(np.median(pulls)) <= NOISE_PULL_LIMIT:
+        return None
+    pull = float(np.median(pulls))
+    side = "more" if pull > 0 else "less"
+    return {"text": f"Bead {bid + 1} — used, but its tracking noise is {side} than the reference beads predict "
+                    f"(median pull {pull:+.1f}, limit ±{NOISE_PULL_LIMIT:g})".replace("-", "−"),
+            "tip": "The white noise fitted with the forces is far from its prior from the reference beads: "
+                   "the bead may be tracked differently (size, focus, neighbours) or move in a way the trap "
+                   "model does not describe.",
+            "page": "noise", "bead": bid}
+
+
 def review_summary(state_manager):
     """Everything not in the calibration and why (runs in a worker on a StateSnapshot).
 
@@ -994,6 +1019,10 @@ def review_summary(state_manager):
             if warning:
                 out["warnings"].append(warning)
     used = table[table["Exclusion"] == ""]
+    for bid, rows in used.groupby("#Bead_ID"):
+        warning = _noise_warning(int(bid), rows)
+        if warning:
+            out["warnings"].append(warning)
     out["totals"] = {"magnetic": len(magnetic), "beads_used": int(specs["Include"].to_numpy()[magnetic].sum()),
                      "plateaus": len(table), "plateaus_used": len(used),
                      "failed_fits": len(out["fits"])}

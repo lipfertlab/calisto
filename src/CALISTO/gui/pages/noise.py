@@ -32,7 +32,8 @@ FIT_KEYS = ("bead_pos", "plateaus", "mag_pos", "bead_specs", "fsample", "axis", 
 # (row label, record key, factor to the shown unit): units chosen so the values read without exponents
 ROWS = (("κ (pN/µm)", "k", 1e3), ("  ± SE", "k_error", 1e3), ("γ (nN·s/m)", "g", 1e6), ("  ± SE", "g_error", 1e6),
         ("F (pN)", "force", 1.0), ("  ± SE", "force_error", 1.0), ("χ²/(N−1)", "redchi2", 1.0),
-        ("p-value", "p-value", 1.0), ("Points fitted", "n_points", 1.0))
+        ("p-value", "p-value", 1.0), ("Points fitted", "n_points", 1.0),
+        ("Tracking noise (nm)", "e", 1.0), ("  ± SE", "e_error", 1.0), ("Noise pull", "noise_pull", 1.0))
 
 
 def cell_data(bead_pos, axis, plateau, pid, types, use, inclusion, reference_clean, bead, fs):
@@ -647,6 +648,8 @@ class NoisePage(QWidget):
                     tip = r.get("reason", "")
                 elif key == "n_points":
                     text = loc.toString(int(r[key]))
+                elif not np.isfinite(r.get(key, np.nan)):
+                    text, tip = "–", "No reference beads: fitted without tracking noise"
                 elif key == "p-value" and r[key] < 1e-3:
                     text = "< 0.001"
                 else:

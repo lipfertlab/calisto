@@ -17,8 +17,8 @@ from .common import Envelope, PlotPanel, ValueEdit, build_panes, click_clears_se
 from .plateaus import blend, plateau_shading
 from .traces import BeadEdit
 
-COLUMNS = ["Bead", "Use", "σ (nm)", "× median"]
-BEAD, USE, SIGMA, RATIO = range(len(COLUMNS))
+COLUMNS = ["Bead", "Use", "Drift (nm)", "× median", "Noise x · y · z (nm)"]
+BEAD, USE, SIGMA, RATIO, NOISE = range(len(COLUMNS))
 AXES = "XYZ"
 USER_RESULTS = (TestResult.INCLUDED_BY_USER_REFPLOTTER, TestResult.EXCLUDED_BY_USER_REFPLOTTER)
 
@@ -42,11 +42,17 @@ def trace_envelope(t, x, own, common):
     return y, Envelope(t, y)
 
 
-def curves_for(clean, used, taus, fs):
+def curves_for(clean, used, taus, fs, masks=None, plateaus=None):
     """Background job: drift against the median of the used beads (the plot follows the selection),
-    and the parts the trace plot needs, so the GUI thread does no reduction over millions of frames."""
+    the parts the trace plot needs, so the GUI thread does no reduction over millions of frames, and the
+    tracking noise per frame of each used bead (axes x beads, nm; median over the plateaus; NaN if unused)."""
     parts = ref.relative_parts(clean, used)
-    return ref.drift_curves(clean, used, np.round(taus * fs).astype(int), parts), parts
+    noise = np.full((clean.shape[2], clean.shape[1]), np.nan)
+    if masks is not None and used.sum() >= 2:
+        variances = ref.tracking_noise(clean[:, used], masks[:, used], plateaus or [slice(None)])
+        with np.errstate(invalid="ignore"):
+            noise[:, used] = np.sqrt(np.nanmedian(variances, axis=0))
+    return ref.drift_curves(clean, used, np.round(taus * fs).astype(int), parts), parts, noise
 
 
 class ReferencePage(QWidget):
@@ -59,6 +65,7 @@ class ReferencePage(QWidget):
         self.worker_manager = WorkerManager(self)
         self.drift = None        # ReferenceDrift of the current reference beads
         self.sigma = None        # (axes, tau, beads) against the median of the used beads
+        self.noise = None        # (axes, beads) tracking noise per frame of the used beads, nm
         self.parts = None        # own median per bead, median of the used beads per frame (see relative_parts)
         self.drift_curves, self.trace_curves, self.glitch_marks = {}, {}, {}
         self._trace_queue = []   # beads still to draw: one per event-loop turn keeps the inputs responsive
@@ -237,12 +244,13 @@ class ReferencePage(QWidget):
             used = np.ones(len(d.beads), dtype=bool)
         self.ui.statusLabel.setText("Updating the drift of each bead for this selection…")
         self.worker_manager.run_async(
-            curves_for, d.clean, used, d.taus, self.state_manager.get_state("fsample"),
+            curves_for, d.clean, used, d.taus, self.state_manager.get_state("fsample"), d.masks,
+            self.state_manager.get_state("plateaus"),
             on_result=lambda result: self._recomputed(result, generation))
 
     def _recomputed(self, result, generation):
         if generation == self._generation:
-            sigma, self.parts = result
+            sigma, self.parts, self.noise = result
             self.sigma = sigma if len(self.drift.beads) >= 2 else self.drift.sigma
             self._show_results()
 
@@ -341,7 +349,7 @@ class ReferencePage(QWidget):
             use.setCheckState(Qt.CheckState.Checked if include[bead] else Qt.CheckState.Unchecked)
             use.setToolTip("Use this bead in the averaged reference")
             table.setItem(row, USE, use)
-            for col in (SIGMA, RATIO):
+            for col in (SIGMA, RATIO, NOISE):
                 cell = QTableWidgetItem("…")
                 cell.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -369,6 +377,16 @@ class ReferencePage(QWidget):
             else:
                 table.item(row, SIGMA).setText("–")
                 table.item(row, RATIO).setText("–")
+            noise = self.noise[:, row]
+            if np.isfinite(noise).all():
+                table.item(row, NOISE).setText(" · ".join(locale.toString(float(v), "f", 1) for v in noise))
+                table.item(row, NOISE).setToolTip(
+                    f"Bead {bead + 1}: white tracking noise per frame along x, y and z (nm), from its deviation "
+                    "from the mean of the used reference beads; median over the plateaus. The force fits use it "
+                    "as the expected noise of the magnetic beads.")
+            else:
+                table.item(row, NOISE).setText("–")
+                table.item(row, NOISE).setToolTip("Measured for used beads only, and needs at least two of them")
         table.blockSignals(False)
         self._update_summary()
         self._draw_drift()
@@ -384,9 +402,12 @@ class ReferencePage(QWidget):
             all_ = ref.averaged_reference(d.sigma, every)[:, -1]
             locale = QLocale()
             fmt = lambda v: " · ".join(f"{AXES[a]} {locale.toString(float(v[a]), 'f', 2)}" for a in range(3))
+            noise = np.nanmedian(self.noise[:, used], axis=1) if np.isfinite(self.noise[:, used]).any() else None
             self.ui.averageLabel.setText(
                 f"Allan deviation (nm) at τ = {ref._tau(d.taus[-1])}\n"
-                f"{int(used.sum())} used beads: {fmt(mine)}\nAll {n} beads: {fmt(all_)}")
+                f"{int(used.sum())} used beads: {fmt(mine)}\nAll {n} beads: {fmt(all_)}"
+                + (f"\nTracking noise per frame (nm), median of the used beads: {fmt(noise)}"
+                   if noise is not None else ""))
         else:
             self.ui.averageLabel.setText("")
         glitches = int(d.glitches.sum())
