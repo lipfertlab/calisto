@@ -47,7 +47,7 @@ def recording_offsets(traces, beads, out, progress_callback=None):
 def trace_envelopes(time, trace):
     """Background job: zoom pyramids of the trace and of the smoothed trace the Minimum method uses."""
     smooth = oe.smoothed_trace(trace)
-    return Envelope(time, trace), smooth, Envelope(time, smooth)
+    return Envelope(time, trace), smooth, Envelope(time, smooth), oe.minimum_smoothing(trace)
 
 
 class OffsetEdit(QUndoCommand):
@@ -566,6 +566,7 @@ class OffsetsPage(QWidget):
         has = bead is not None and self.traces is not None
         ui.beadGroup.setEnabled(has)
         ui.beadGroup.setTitle(f"Bead {bead + 1}" if bead is not None else "Selected bead")
+        self._show_smoothing()
         if not has:
             return
         choice = self._choice(bead)
@@ -625,9 +626,22 @@ class OffsetsPage(QWidget):
         self.envelopes[bead] = built
         if bead == self.selected:
             self._plot_trace(bead, built)
+            self._show_smoothing()
+
+    def _show_smoothing(self):
+        built, label = self.envelopes.get(self.selected), self.ui.smoothingLabel
+        smoothing = built[3] if built is not None else None
+        time = self.state_manager.get_state("offset_time")
+        if smoothing is None or time is None or len(time) < 2:
+            label.setText("")
+            return
+        tau, window = smoothing
+        seconds = tau * float(np.median(np.diff(time)))
+        label.setText(f"Minimum: smoothed over τ* = {QLocale().toString(seconds, 'g', 3)} s "
+                      f"(window {window} frames)")
 
     def _plot_trace(self, bead, built):
-        envelope, smooth, smooth_envelope = built
+        envelope, smooth, smooth_envelope, _smoothing = built
         time = self.state_manager.get_state("offset_time")
         colour = bead_colour(bead, QPalette())
         faint = QPalette().color(QPalette.ColorRole.PlaceholderText)

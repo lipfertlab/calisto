@@ -648,6 +648,30 @@ def rejection_summary(df):
     return by_plateau, by_bead
 
 
+# (column, label) in the order they are counted: each plateau falls in the first that applies
+REJECTION_REASONS = (("bead", "Bead not used"), ("user", "Unticked by the user"), ("noise", "Noise test"),
+                     ("fit", "A fit failed (PSD, AV or HV)"), ("gamma", "Used; outside the gamma band"))
+
+
+def rejection_by_position(df):
+    """Fraction of plateaus per magnet position, by reason (one reason per plateau, REJECTION_REASONS order),
+    from the per-plateau export table. "gamma" plateaus are used but outside the gamma band in at least one
+    method (plateaus the gamma check skips, e.g. too close to the surface, are not counted). Positions within
+    0.01 mm (the magnet returning to a position) are one bar."""
+    df = df.assign(Magnet_Position=df["Magnet_Position"].round(2))
+    included = df["Exclusion"] == ""
+    fit = included & df[[f"Force_{m}" for m in FORCE_METHODS]].isna().any(axis=1)
+    gamma = included & ~fit & (df[[f"Gamma_Inside_{m}" for m in FORCE_METHODS]] == False).any(axis=1)  # noqa: E712
+    reason = pd.Series("", index=df.index)
+    for key in ("bead", "user", "noise"):
+        reason[df["Exclusion"] == key] = key
+    reason[fit], reason[gamma] = "fit", "gamma"
+    g = pd.get_dummies(reason).reindex(columns=[k for k, _ in REJECTION_REASONS], fill_value=False)
+    out = g.groupby(df["Magnet_Position"]).mean()
+    out.insert(0, "n_plateaus", df.groupby("Magnet_Position").size())
+    return out.reset_index()
+
+
 def read_force_calibration_file(path):
     """Plateaus used for the master curve in an exported `.h5` file (Exclusion empty)."""
     from .export_engine import read_table
@@ -973,4 +997,5 @@ def review_summary(state_manager):
     out["totals"] = {"magnetic": len(magnetic), "beads_used": int(specs["Include"].to_numpy()[magnetic].sum()),
                      "plateaus": len(table), "plateaus_used": len(used),
                      "failed_fits": len(out["fits"])}
+    out["rejection"] = rejection_by_position(table) if len(table) else None
     return out

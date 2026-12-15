@@ -326,6 +326,19 @@
             </property>
            </widget>
           </item>
+          <item row="3" column="0" colspan="2">
+           <widget class="QLabel" name="smoothingLabel">
+            <property name="toolTip">
+             <string>The Minimum method smooths each plateau of the offset recording with a Savitzky–Golay filter. τ* is the averaging time of the plateau's Allan-variance minimum after the thermal peak; the filter window is τ*/2.</string>
+            </property>
+            <property name="text">
+             <string/>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
    </item>

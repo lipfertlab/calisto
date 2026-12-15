@@ -125,6 +125,22 @@ def smoothed_trace(trace):
     return np.concatenate([smooth(s) for s in (trace[:i], trace[i:j], trace[j:])])
 
 
+def minimum_smoothing(trace, wdivisor=2, windowmin=10):
+    """(tau* in frames, filter window in frames) of the plateau the Minimum method takes its minimum from;
+    None when the trace cannot be split."""
+    trace = np.asarray(trace, dtype=float)
+    try:
+        if not np.isfinite(trace).all():
+            raise ValueError
+        i, j = split_three_plateaus(trace)
+    except ValueError:
+        return None
+    segments = (trace[:i], trace[i:j], trace[j:])
+    low = segments[int(np.argmin([smoothmin(s) for s in segments]))]
+    tau = av_floor_tau(low)
+    return tau, min(max(windowmin, tau // wdivisor), len(low))
+
+
 def get_minimum_offset(trace):
     """Offset trace = high / low / high force plateaus. Split it into the three
     plateaus, smooth each with its own AV-minimum window and take the lowest minimum."""

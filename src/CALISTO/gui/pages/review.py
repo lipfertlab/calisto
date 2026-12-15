@@ -2,13 +2,16 @@
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 """Review step: everything not in the calibration and why (calibration_engine.review_summary), one list."""
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+import numpy as np
+import pyqtgraph as pg
+from PySide6.QtGui import QGuiApplication, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import QTreeWidgetItem, QWidget
 
 from ...engines import calibration_engine as ce
 from ..uiloader import secondary, style_header
 from ..worker import WorkerManager
-from .common import build_panes, measurements_or_build, on_screen
+from ..plotstyle import bead_colour
+from .common import PlotPanel, build_panes, measurements_or_build, on_screen
 
 # (key, title, text of an empty group)
 GROUPS = (("beads", "Beads not used", "None: all beads are used."),
@@ -33,6 +36,16 @@ class ReviewPage(QWidget):
         c, ui = self.canvas, self.ui
         style_header(c.titleLabel, c.subtitleLabel)
         secondary(ui.statusLabel)
+        # plateaus not used (or flagged) per magnet position, by reason (reviewers: rejection vs force)
+        self.panel = PlotPanel(time_axis=False)
+        self.plot = self.panel.plot
+        self.plot.setLabel("left", "Fraction of plateaus")
+        self.plot.setLabel("bottom", "Magnet position (mm)")
+        self.plot.setYRange(0, 1, padding=0.02)
+        self.panel.setAccessibleName("Fraction of plateaus not used, per magnet position and reason")
+        c.canvasLayout.addWidget(self.panel)
+        c.canvasLayout.setStretch(c.canvasLayout.indexOf(c.tree), 3)
+        c.canvasLayout.setStretch(c.canvasLayout.indexOf(self.panel), 2)
         c.tree.itemActivated.connect(lambda item, _col: item.data(0, Qt.ItemDataRole.UserRole)
                                      and self.open_item.emit(item.data(0, Qt.ItemDataRole.UserRole)))
         ui.copyButton.clicked.connect(self.copy)
@@ -85,6 +98,7 @@ class ReviewPage(QWidget):
     def _fill(self):
         tree, ui, s = self.canvas.tree, self.ui, self.summary
         tree.clear()
+        self._plot_rejection()
         if s is None:
             ui.totalsLabel.setText("")
             return
@@ -105,6 +119,31 @@ class ReviewPage(QWidget):
         ui.totalsLabel.setText(f"{t['beads_used']} of {t['magnetic']} magnetic beads used\n"
                                f"{t['plateaus_used']} of {t['plateaus']} plateaus used\n"
                                f"{t['failed_fits']} failed fits")
+
+    def _plot_rejection(self):
+        plot = self.plot
+        plot.clear()
+        if plot.getPlotItem().legend is not None:
+            plot.getPlotItem().legend.clear()
+        table = None if self.summary is None else self.summary.get("rejection")
+        if table is None or not len(table):
+            return
+        legend = plot.getPlotItem().legend or plot.addLegend(offset=(-10, 10))
+        x = table["Magnet_Position"].to_numpy(float)
+        width = 0.8 * (np.diff(x).min() if len(x) > 1 else 1.0)
+        bottom, pal = np.zeros(len(x)), QPalette()
+        base = pal.color(QPalette.ColorRole.Base)
+        for i, (key, label) in enumerate(ce.REJECTION_REASONS):
+            height = table[key].to_numpy(float)
+            if not height.any():
+                continue
+            bars = pg.BarGraphItem(x=x, y0=bottom, height=height, width=width,
+                                   brush=bead_colour(i, pal), pen=pg.mkPen(base, width=1))
+            plot.addItem(bars)
+            legend.addItem(bars, label)
+            bottom = bottom + height
+        plot.setXRange(x.min() - width, x.max() + width, padding=0)
+        plot.setYRange(0, max(0.05, bottom.max()) * 1.05, padding=0)
 
     def copy(self):
         tree, lines = self.canvas.tree, []
