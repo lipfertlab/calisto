@@ -80,7 +80,8 @@ class RotationPage(QWidget):
             secondary(label)
         # inherits the Reference beads page's choice until set here
         mask = state_manager.get_state("mask_rotation_glitches")
-        ui.maskCheck.setChecked(bool(state_manager.get_state("mask_reference_glitches", True) if mask is None else mask))
+        from ..settings import preference  # default of a new analysis: Settings ▸ New Analyses
+        ui.maskCheck.setChecked(bool(preference("mask_rotation_glitches") if mask is None else mask))
         ui.maskCheck.toggled.connect(self._mask_toggled)
         record_changes(self.undo_stack, ui.maskCheck.toggled,
                        lambda on: f"{'Mask' if on else 'Keep'} Rotation Glitches", ui.maskCheck.isChecked,

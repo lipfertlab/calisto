@@ -46,6 +46,7 @@ SURVEY_COLUMNS = [
 
 
 class DataPage(QWidget):
+    edit_setups = Signal(object)  # setup to show in Settings ▸ Setups (None = current, "new" = add one)
     ready = Signal()  # data verified and bead table prepared
 
     def __init__(self, state_manager, undo_stack=None, parent=None):
@@ -116,7 +117,11 @@ class DataPage(QWidget):
         ui.axisCombo.setPlaceholderText("Choose")
         ui.axisCombo.currentIndexChanged.connect(self._axis_changed)
         ui.continueButton.clicked.connect(self._continue)
+        from ..settings import preference  # defaults of a new analysis (Settings ▸ New Analyses)
+        ui.cvSpin.setValue((preference("radius_cv") or 0) * 100)
+        ui.temperatureSpin.setValue(preference("temperature") or 0)
         self._set_value("bead_radius_cv", ui.cvSpin.value() * 0.01)
+        self._set_value("temperature", ui.temperatureSpin.value())
         loc = QLocale()
         for spin, name in ((ui.radiusSpin, "Bead Radius"), (ui.cvSpin, "Radius CV"),
                            (ui.temperatureSpin, "Temperature")):
@@ -221,7 +226,8 @@ class DataPage(QWidget):
     def _setup_activated(self, index):
         text = self.ui.setupCombo.itemText(index)
         if text in (self.NEW_SETUP, self.EDIT_SETUPS):
-            self._edit_setups("new" if text == self.NEW_SETUP else self.state_manager.get_state("config_setup"))
+            self._fill_setups(self.state_manager.get_state("config_setup"))  # the menu entry is not a setup
+            self.edit_setups.emit("new" if text == self.NEW_SETUP else self.state_manager.get_state("config_setup"))
         else:
             before = (self.state_manager.get_state("config_setup"), self.ui.axisCombo.currentIndex())
             self._setup_changed(text)
@@ -239,19 +245,16 @@ class DataPage(QWidget):
             self.state_manager.delete_state("config_setup")
         self.ui.axisCombo.setCurrentIndex(axis)
 
-    def _edit_setups(self, select):
-        from ...main import user_config_path
-        from ..setups import edit_setups
-        previous = self.state_manager.get_state("config_setup")
+    def setups_changed(self, config, select=""):
+        """Settings changed the setups (saved to config.yaml): offer them; keep the chosen setup if it exists,
+        or choose `select` when it was just added there."""
         old = self.state_manager.get_state("config")
-        config = edit_setups(self, old, user_config_path(), select)
-        if config is not None:
-            self.state_manager.set_state("config", config)
-            added = [name for name in config if name not in old]
-            if select == "new" and added:
-                previous = added[-1]
-            elif previous not in config:
-                previous = None
+        self.state_manager.set_state("config", config)
+        previous = self.state_manager.get_state("config_setup")
+        if select and select not in old and previous is None:
+            previous = select
+        elif previous not in config:
+            previous = None
         self._fill_setups(previous)
         if previous:
             self._setup_changed(previous)

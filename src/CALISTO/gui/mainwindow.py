@@ -157,10 +157,17 @@ class MainWindow(QObject):
         for action, key in ((self.undo_stack.createUndoAction(w, "Undo"), QKeySequence.StandardKey.Undo),
                             (self.undo_stack.createRedoAction(w, "Redo"), QKeySequence.StandardKey.Redo)):
             action.setShortcut(key)
-            w.menuEdit.addAction(action)
+            w.menuEdit.insertAction(w.actionSettings, action)
+        w.menuEdit.insertSeparator(w.actionSettings)
+        w.actionSettings.setShortcut(QKeySequence.StandardKey.Preferences)
+        w.actionSettings.triggered.connect(lambda: self.show_settings())
+        self.settings_window = None
+        from .settings import apply_fit_processes
+        apply_fit_processes()
 
         self.data_page = DataPage(state_manager, self.undo_stack)
         self.data_page.ready.connect(self._data_ready)
+        self.data_page.edit_setups.connect(lambda select: self.show_settings(setups=True, select=select))
         self._set_page("data", self.data_page)
         add_session_actions(w, w.menuFile, state_manager, self.data_page.worker_manager,
                             on_opened=self._data_ready)
@@ -280,6 +287,21 @@ class MainWindow(QObject):
             self._inspect(entry["bead"], entry["plateau"])
         else:
             self.go_to(entry["page"])
+
+    def show_settings(self, setups=False, select=None):
+        """Settings window (one, kept while the app runs); setups=True opens it on its Setups tab."""
+        from ..main import user_config_path
+        from .settings import SettingsWindow
+        if self.settings_window is None:
+            self.settings_window = SettingsWindow(self.state_manager.get_state("config"), user_config_path(),
+                                                  self.window)
+            self.settings_window.setupsChanged.connect(self.data_page.setups_changed)
+        if setups:
+            self.settings_window.show_setups(select)
+        else:
+            self.settings_window.show()
+            self.settings_window.raise_()
+            self.settings_window.activateWindow()
 
     def _inspect(self, bead, plateau):
         """Show one plateau (traces, noise, fits) on the Noise test page."""

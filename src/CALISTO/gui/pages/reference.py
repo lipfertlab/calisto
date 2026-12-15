@@ -127,7 +127,9 @@ class ReferencePage(QWidget):
         toggle = QShortcut(QKeySequence(Qt.Key.Key_Space), table, self._toggle_selected)
         toggle.setContext(Qt.ShortcutContext.WidgetShortcut)
         ui.suggestButton.clicked.connect(self.use_suggested)
-        ui.maskCheck.setChecked(bool(state_manager.get_state("mask_reference_glitches", True)))
+        from ..settings import preference  # default of a new analysis: Settings ▸ New Analyses
+        mask = state_manager.get_state("mask_reference_glitches")
+        ui.maskCheck.setChecked(bool(preference("mask_reference_glitches") if mask is None else mask))
         ui.maskCheck.toggled.connect(self._mask_toggled)
         record_changes(self.undo_stack, ui.maskCheck.toggled,
                        lambda on: f"{'Mask' if on else 'Keep'} Reference Glitches", ui.maskCheck.isChecked,

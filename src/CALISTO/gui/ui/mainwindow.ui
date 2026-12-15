@@ -74,6 +74,7 @@
     <property name="title">
      <string>&amp;Edit</string>
     </property>
+    <addaction name="actionSettings"/>
    </widget>
    <widget class="QMenu" name="menuView">
     <property name="title">
@@ -189,6 +190,14 @@
   <action name="actionUserGuide">
    <property name="text">
     <string>CALISTO User Guide</string>
+   </property>
+  </action>
+  <action name="actionSettings">
+   <property name="text">
+    <string>Settings…</string>
+   </property>
+   <property name="menuRole">
+    <enum>QAction::MenuRole::PreferencesRole</enum>
    </property>
   </action>
   <action name="actionAbout">

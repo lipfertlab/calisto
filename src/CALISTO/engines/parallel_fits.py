@@ -39,10 +39,34 @@ def _init_worker():
         os.nice(10)  # background work must not slow down the GUI
 
 
+WORKERS = None  # fit processes; None = automatic (CPU cores - 1). Settings window: set_workers
+
+
+def automatic_workers():
+    return max(1, (os.cpu_count() or 2) - 1)
+
+
+def set_workers(n):
+    """Use `n` fit processes (None = automatic) from the next fits on; an idle pool is closed so it restarts
+    with the new number, a busy one finishes its fits first and is replaced afterwards."""
+    global WORKERS, _pool
+    WORKERS = n
+    with _inflight_lock:
+        old, busy = _pool, bool(_inflight)
+        if old is not None and not busy:
+            _pool = None
+    if old is not None and not busy:
+        old.shutdown(wait=False, cancel_futures=True)
+
+
 def _pool_executor():
     global _pool
+    wanted = WORKERS or automatic_workers()
+    if _pool is not None and _pool._max_workers != wanted and not _inflight:
+        _pool.shutdown(wait=False, cancel_futures=True)
+        _pool = None
     if _pool is None:
-        workers = max(1, (os.cpu_count() or 2) - 1)
+        workers = wanted
         _pool = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"),
                                     initializer=_init_worker)
         atexit.register(_pool.shutdown, wait=False, cancel_futures=True)
