@@ -16,7 +16,7 @@ MIN_AVERAGED_VALUES = 32
 # wandering trap. +1 is allowed: on clean traces the lag-1 estimate gives +1 at the longest averaging
 # times by chance (5-8 % of plateaus with an upper bound of 0); +2 and above are rejected.
 ALPHA_RANGE = (-2, 1)
-TEST_NAME = "trap"  # stored as the result's "method": results saved with "AV"/"HV" are of the older test
+TEST_NAME = "trap-shape"  # stored as the result's "method": results saved with another name are of an older test
 
 
 class Stability(NamedTuple):
@@ -26,12 +26,44 @@ class Stability(NamedTuple):
     scale if the plateau passed); NaN when no scale could be tested.
     m: averaging factor of that scale (tau = m / fs); 0 if none tested.
     n_averaged: number of averaged values at that scale (N // m).
+    reason: "" when stable, else a key of REASONS.
     """
 
     stable: bool
     alpha: float
     m: int
     n_averaged: int
+    reason: str = ""
+
+
+REASONS = {
+    "range": "noisier than a trapped bead allows",
+    "unresolved": "motion not resolved: α is 0 at every averaging time (the trap is faster than the camera)",
+    "short": "plateau too short: α never reaches 0 (the trap's level is not reached)",
+    "wanders": "α falls at longer averaging times: the bead drifts, creeps or sticks",
+    "untestable": f"too short or flat for the noise test (needs more than {MIN_AVERAGED_VALUES} averaged values)",
+}
+
+
+def _shape_failure(alphas):
+    """None if the sequence of exponents (shortest to longest averaging time) is that of a trapped bead, else
+    (reason, index of the scale that shows it). 1 counts as 0 (white noise and the trap's plateau). Leading
+    0s are white tracking noise above the bead's motion and are skipped; then alpha must start at -1 or
+    below (motion resolved), reach 0 (trap's level reached) and not fall, except one step down of exactly 1
+    (scatter of the integer estimate near the change from -2 to 0)."""
+    a = np.where(np.asarray(alphas) == 1, 0, np.asarray(alphas))
+    start = int(np.argmax(a < 0)) if np.any(a < 0) else len(a)
+    if start == len(a):
+        return "unresolved", len(a) - 1
+    rest = a[start:]
+    if not np.any(rest == 0):
+        return "short", len(a) - 1
+    steps = np.diff(rest)
+    down = np.flatnonzero(steps < 0)
+    if np.any(steps < -1) or len(down) > 1:
+        bad = down[np.argmin(steps[down])] if np.any(steps < -1) else down[1]
+        return "wanders", start + int(bad) + 1
+    return None
 
 
 def table_cell_changed(bid, pid, state, status_manager):
@@ -42,34 +74,40 @@ def table_cell_changed(bid, pid, state, status_manager):
 
 
 def is_trace_stable(trace, min_averaged=MIN_AVERAGED_VALUES):
-    """Classify one plateau trace by its power-law noise exponent.
+    """Classify one plateau trace by its power-law noise exponents.
 
     The exponent is estimated with the lag-1 autocorrelation method at octave
     averaging factors m, using only scales with more than `min_averaged`
     averaged values. The plateau is stable if every tested scale gives an
-    exponent inside ALPHA_RANGE.
+    exponent inside ALPHA_RANGE and the sequence of exponents is that of a
+    trapped bead (_shape_failure).
     """
     min_alpha, max_alpha = ALPHA_RANGE
 
     trace = np.asarray(trace, dtype=float)
     N = len(trace)
     if N < 2 or not np.isfinite(trace).all():
-        return Stability(False, np.nan, 0, 0)
+        return Stability(False, np.nan, 0, 0, "untestable")
     m = m_generator(N, taus="octave")
-    m = m[N // m > min_averaged]
-    if len(m) == 0:
-        return Stability(False, np.nan, 0, 0)
+    m = [int(v) for v in m[N // m > min_averaged]]
+    if not m:
+        return Stability(False, np.nan, 0, 0, "untestable")
 
-    alpha = np.nan
-    for mj in (int(v) for v in m):
+    alphas = []
+    for mj in m:
         try:
             alpha, _ = noise_id(trace, mj)
         except (ValueError, OverflowError):  # flat (r1 NaN) or exactly alternating (r1 = -1) segment
-            return Stability(False, np.nan, mj, N // mj)
+            return Stability(False, np.nan, mj, N // mj, "untestable")
         if alpha < min_alpha or alpha > max_alpha:
-            return Stability(False, alpha, mj, N // mj)
+            return Stability(False, alpha, mj, N // mj, "range")
+        alphas.append(alpha)
 
-    return Stability(True, alpha, int(m[-1]), N // int(m[-1]))
+    failure = _shape_failure(alphas)
+    if failure:
+        reason, k = failure
+        return Stability(False, alphas[k], m[k], N // m[k], reason)
+    return Stability(True, alphas[-1], m[-1], N // m[-1])
 
 
 def plateau_bounds(plateaus):
@@ -86,7 +124,7 @@ def current_stability(state_manager):
     s = state_manager.get_state("stability")
     plateaus = state_manager.get_state("plateaus")
     specs = state_manager.get_state("bead_specs")
-    if s is None or plateaus is None or specs is None:
+    if s is None or plateaus is None or specs is None or s.get("method") != TEST_NAME:
         return None
     n_magnetic = int((specs["Type"] == BeadType.MAGNETIC).sum())
     if s["stable"].shape != (n_magnetic, len(plateaus)):
@@ -124,14 +162,14 @@ def plateau_traces(bead_pos, axis, plateau, pid, types, use, inclusion, referenc
 def run_noise_test(bead_pos, axis, plateaus, types, use, inclusion, reference_clean, fs):
     """Noise test of every magnetic bead at every plateau (plain data in and out, for a worker).
 
-    Returns {"method", "stable", "alpha", "tau", "n_averaged"}, each array magnetic beads x plateaus, plus
+    Returns {"method", "stable", "alpha", "tau", "n_averaged", "reason"}, each array magnetic beads x plateaus, plus
     "bounds" (plateau_bounds) and "beads" (positions of the magnetic beads in the bead table).
     """
     magnetic = np.flatnonzero(np.asarray(types) == BeadType.MAGNETIC)
     shape = (len(magnetic), len(plateaus))
     out = {"method": TEST_NAME, "stable": np.zeros(shape, bool), "alpha": np.full(shape, np.nan),
            "tau": np.full(shape, np.nan), "n_averaged": np.zeros(shape, int), "bounds": plateau_bounds(plateaus),
-           "beads": magnetic}
+           "beads": magnetic, "reason": np.full(shape, "", dtype=object)}
     for pid, pl in enumerate(plateaus):
         traces, _ = plateau_traces(bead_pos, axis, pl, pid, types, use, inclusion, reference_clean)
         for rid, bid in enumerate(magnetic):
@@ -139,6 +177,7 @@ def run_noise_test(bead_pos, axis, plateaus, types, use, inclusion, reference_cl
             out["stable"][rid, pid], out["alpha"][rid, pid] = r.stable, r.alpha
             out["tau"][rid, pid] = r.m / fs if fs else np.nan
             out["n_averaged"][rid, pid] = r.n_averaged
+            out["reason"][rid, pid] = r.reason
     return out
 
 

@@ -268,9 +268,10 @@ def plateau_record(state_manager, bid, pid, method):
     category = exclusion_category(state_manager, bid, pid)
     exclusion = {"": "", "bead": "bead excluded", "user": "plateau excluded by the user"}.get(category)
     if category == "noise":
+        from .noisestability_engine import TEST_NAME
         alpha = record["noise_alpha"]
         detail = f"α = {alpha:g}" if np.isfinite(alpha) else "trace too short or flat to classify"
-        exclusion = (f"rejected by the noise test ({detail})" if record['noise_test'] == "trap" else
+        exclusion = (f"rejected by the noise test ({detail})" if record['noise_test'] == TEST_NAME else
                      f"rejected by the earlier {record['noise_test']} noise test ({detail})")
     record.update(included=not exclusion and record["status"] == "fitted", exclusion=exclusion)
 
@@ -976,7 +977,7 @@ def review_summary(state_manager):
     is a dict with "text" (one line), "page" (sidebar key where it is decided), optionally "tip" (full detail)
     and, for a plateau, "bead" and "plateau" (0-based) so the Noise test page can show it.
     """
-    from .noisestability_engine import ALPHA_RANGE, MIN_AVERAGED_VALUES, current_stability
+    from .noisestability_engine import ALPHA_RANGE, REASONS, current_stability
     specs = state_manager.get_state("bead_specs")
     types = specs["Type"].to_numpy()
     out = {"beads": [], "plateaus": [], "fits": [], "warnings": []}
@@ -997,10 +998,14 @@ def review_summary(state_manager):
         else:
             alpha, tau, stable = np.nan, np.nan, None
         if r["Exclusion"] == "noise":
-            reason = (f"noisier than a trapped bead allows (α = {alpha:+g} at τ = {tau:.2g} s; "
-                      f"allowed {lo} to +{hi})".replace("-", "−") if np.isfinite(alpha) else
-                      f"too short or flat for the noise test (needs more than {MIN_AVERAGED_VALUES} "
-                      f"averaged values)")
+            why = stability["reason"][rows[bid], pid] if stability is not None else ""
+            if not np.isfinite(alpha):
+                why = "untestable"
+            reason = REASONS.get(why or "range", REASONS["range"])
+            if why in ("", "range"):
+                reason += f" (α = {alpha:+g} at τ = {tau:.2g} s; allowed {lo} to +{hi})".replace("-", "−")
+            elif why != "untestable":
+                reason += f" (α = {alpha:+g} at τ = {tau:.2g} s)".replace("-", "−")
             out["plateaus"].append(dict(item, text=f"{where} — not used: {reason}"))
         elif r["Exclusion"] == "user":
             verdict = ("" if stable is None else

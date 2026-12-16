@@ -349,9 +349,10 @@ class NoisePage(QWidget):
         a, tau, n = s["alpha"][row, pid], s["tau"][row, pid], s["n_averaged"][row, pid]
         if not np.isfinite(a):
             return head + ": not testable (trace too short or flat)"
-        verdict = "stable" if s["stable"][row, pid] else "rejected"
+        why = s["reason"][row, pid] if "reason" in s else ""
+        verdict = "stable" if s["stable"][row, pid] else f"rejected, {ne.REASONS.get(why or 'range')}"
         at = "" if not np.isfinite(tau) else f" at τ = {loc.toString(float(tau), 'g', 3)} s"
-        return f"{head}: {verdict}, α = {minus(a)}{at} ({n} averaged values)"
+        return f"{head}: {verdict}; α = {minus(a)}{at} ({n} averaged values)"
 
     def _show(self):
         c, ui = self.canvas, self.ui
@@ -361,8 +362,10 @@ class NoisePage(QWidget):
         c.emptyLabel.setVisible(not ready)
         c.traceHolder.setVisible(ready)
         lo, hi = ne.ALPHA_RANGE
-        ui.methodNote.setText(f"Harmonic trap: accepts noise exponents α from {minus(lo)} to +{hi} at every "
-                              f"averaging time with more than {ne.MIN_AVERAGED_VALUES} averaged values.")
+        ui.methodNote.setText(f"Harmonic trap: noise exponents α from {minus(lo)} to +{hi} at every averaging "
+                              f"time with more than {ne.MIN_AVERAGED_VALUES} averaged values, rising from "
+                              f"{minus(-2)} or {minus(-1)} (bead motion) to 0 or +1 (trap level); one step down "
+                              f"by 1 is allowed as scatter. Leading zeros (tracking noise) are skipped.")
         ui.useTestButton.setEnabled(s is not None)
         ui.includeAllButton.setEnabled(ready)
         self._applying = True
