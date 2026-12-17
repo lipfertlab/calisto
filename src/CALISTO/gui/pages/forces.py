@@ -531,7 +531,7 @@ class ForcesPage(QWidget):
             force = out["forces"][method]
             f, err = force[:, 0], force[:, 1]
             positive = np.isfinite(f) & (f > 0)
-            for x, plot in ((out["magpos"], self.mag_plot), (out["extension"], self.ext_plot)):
+            for x, plot in ((out["magpos"], self.mag_plot), (out["extension_mean"], self.ext_plot)):
                 ok = positive & np.isfinite(x)
                 bars = LogErrorBarItem(x=x[ok], y=f[ok], top=np.nan_to_num(err[ok]),
                                        bottom=np.minimum(np.nan_to_num(err[ok]), 0.99 * f[ok]), beam=0,
@@ -556,7 +556,7 @@ class ForcesPage(QWidget):
                     plot.plot(fit["x"], fit["y"], pen=pg.mkPen(ink, width=EMPHASIS_WIDTH if main else LINE_WIDTH),
                               name=f"{method} fit" if main else None)
             if self.point is not None and main and positive[self.point]:
-                for x, plot in ((out["magpos"], self.mag_plot), (out["extension"], self.ext_plot)):
+                for x, plot in ((out["magpos"], self.mag_plot), (out["extension_mean"], self.ext_plot)):
                     plot.plot([x[self.point]], [f[self.point]], pen=None, symbol="o", symbolSize=20,
                               symbolBrush=None, symbolPen=pg.mkPen(text, width=2))
         self._plot_gamma(out, shown, chosen, colour, faded)
@@ -598,7 +598,9 @@ class ForcesPage(QWidget):
     def _clicked(self, xs, points):
         if len(points):
             x = points[0].pos().x()
-            self._select_point(int(np.nanargmin(np.abs(np.asarray(xs) - x))))
+            k = int(np.nanargmin(np.abs(np.asarray(xs) - x)))
+            # after the click event: the replot deletes the clicked item, which pyqtgraph still uses
+            QTimer.singleShot(0, lambda: self._select_point(k))
 
     def showEvent(self, event):
         super().showEvent(event)

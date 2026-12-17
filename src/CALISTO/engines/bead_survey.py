@@ -100,9 +100,10 @@ def _survey_bead(trace, still, w, step, mag_med, magnet_moves):
         centre = _median(win, 1)
         sd = MAD_TO_SD * _median(np.abs(win - centre[:, None]), 1)
         p5[a], p95[a] = np.nanpercentile(sd, [5, 95])
-        if magnet_moves:
-            rho_s[a] = spearmanr(mag_med, sd, nan_policy="omit")[0]
-            if a == 2:
+        if magnet_moves:  # a constant input (a perfectly still bead) has no rank correlation: stays NaN
+            if np.nanmax(sd) > np.nanmin(sd):
+                rho_s[a] = spearmanr(mag_med, sd, nan_policy="omit")[0]
+            if a == 2 and np.nanmax(centre) > np.nanmin(centre):
                 rho_z = spearmanr(mag_med, centre, nan_policy="omit")[0]
     zlo, zhi = np.nanpercentile(trace[:, 2], [5, 95])
     return p5, p95, rho_s, rho_z, zhi - zlo
@@ -157,7 +158,9 @@ def survey(beads, time, mag_time, mag_pos, fsample, file_types=None, out=None, p
     include, notes = res.include, res.notes
     for k in range(nb):
         if types[k] == BeadType.REFERENCE:
-            if np.all(p95[k, :2] / p5[k, :2] > STUCK_RATIO):
+            with np.errstate(invalid="ignore", divide="ignore"):  # still reference (0/0): not stuck
+                stuck = np.all(p95[k, :2] / p5[k, :2] > STUCK_RATIO)
+            if stuck:
                 notes[k] = NOTE_STUCK
         elif res.magnet_moves and not rho_z[k] <= TETHERED_RHO:
             include[k] = False

@@ -369,8 +369,10 @@ class ReferencePage(QWidget):
             name.setToolTip(d.reasons[row] or f"Bead {bead + 1}: no drift beyond the other reference beads")
             if sigma.shape[2] >= 2 and np.isfinite(sigma[:, -1, row]).any():
                 # worst axis at the longest averaging time
-                ratio = sigma[:, -1, row] / np.median(sigma[:, -1, :], axis=1)
-                a = int(np.nanargmax(ratio))
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    ratio = sigma[:, -1, row] / np.median(sigma[:, -1, :], axis=1)
+                ratio = np.where(sigma[:, -1, row] == 0, 0.0, ratio)  # still bead: no drift
+                a = int(np.nanargmax(np.nan_to_num(ratio, nan=-1.0)))
                 table.item(row, SIGMA).setText(locale.toString(float(sigma[a, -1, row]), "f", 2))
                 table.item(row, SIGMA).setToolTip(f"Allan deviation along {AXES[a]} at τ = {ref._tau(d.taus[-1])}")
                 table.item(row, RATIO).setText(locale.toString(float(ratio[a]), "f", 1))

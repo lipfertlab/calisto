@@ -69,6 +69,14 @@ def step_badge(key, state):
     return "\u2713" if key in done and state.get(done[key]) is not None else ""
 
 
+
+def _plot_data_job(state, path, cancelled, psd, progress_callback=None):
+    """Worker job: compute and write the plot data file; None when stopped."""
+    from pathlib import Path
+    from ..engines import plot_data_engine as pde
+    tables = pde.plot_tables(state, Path(path).stem, lambda pct: progress_callback(pct, ""), cancelled, psd)
+    return None if tables is None else pde.write_plot_data(path, tables, state)
+
 class SidebarDelegate(QStyledItemDelegate):
     """Source-list rows: section headers in small caps, step badges right-aligned in secondary text."""
 
@@ -185,6 +193,9 @@ class MainWindow(QObject):
         w.menuFile.addSeparator()
         w.menuFile.addAction(w.actionExportFigure)
         w.actionExportFigure.triggered.connect(self._export_figure)
+        w.menuFile.addAction(w.actionExportPlotData)
+        w.actionExportPlotData.triggered.connect(self._export_plot_data)
+        self._plot_export = None  # [cancelled] of the running plot data export
         w.menuFile.addAction(w.actionQuit)  # keep Quit last
         self.hub = None
 
@@ -315,6 +326,69 @@ class MainWindow(QObject):
             self.window.statusbar.showMessage("This page has no plot to export.", 5000)
             return
         export_figure(panel)
+
+    def _export_plot_data(self):
+        """File > Export Plot Data: every non-trace plot's data in one HDF5 file (runs in a worker);
+        while it runs, the same action stops it."""
+        from PySide6.QtWidgets import QFileDialog
+        from ..engines import calibration_engine as ce
+        from .pages.common import measurements_or_build
+        bar, sm = self.window.statusbar, self.state_manager
+        if self._plot_export is not None:
+            self._plot_export[0] = True
+            return
+        need = ("bead_pos", "plateaus", "inclusion", "fsample", "bead_specs", "bead_radius", "temperature")
+        if any(sm.get_state(k) is None for k in need) or not len(sm.get_state("plateaus")):
+            bar.showMessage("Export Plot Data needs data, plateaus, bead radius and temperature first.", 8000)
+            return
+        ask = QMessageBox(QMessageBox.Icon.Question, "Export Plot Data",
+                          "Include the power spectra (PSD)?", parent=self.window)
+        ask.setInformativeText("The PSD is stored at every frequency of every bead and plateau and makes up most "
+                               "of the file (5.4 of 6 million rows, 140 MB in all, for 10 beads with 48 plateaus).")
+        include = ask.addButton("Include PSD", QMessageBox.ButtonRole.YesRole)
+        ask.addButton("Leave Out PSD", QMessageBox.ButtonRole.NoRole)
+        ask.addButton(QMessageBox.StandardButton.Cancel)
+        ask.setDefaultButton(include)
+        ask.exec()
+        if ask.buttonRole(ask.clickedButton()) not in (QMessageBox.ButtonRole.YesRole,
+                                                        QMessageBox.ButtonRole.NoRole):
+            return
+        psd = ask.clickedButton() is include
+        path, _ = QFileDialog.getSaveFileName(self.window, "Export Plot Data", "", "CALISTO Plot Data (*.h5)")
+        if not path:
+            return
+        self._plot_export = cancel = [False]
+        self.window.actionExportPlotData.setText("Stop Exporting Plot Data")
+
+        def start():
+            if self._plot_export is not cancel:
+                return
+            try:
+                measurements = measurements_or_build(sm, self.data_page.worker_manager, start)
+            except Exception as error:
+                return finish(None, str(error))
+            if measurements is None:
+                bar.showMessage("Export Plot Data: preparing the plateaus…")
+                return
+            bar.showMessage("Export Plot Data: fitting every bead and plateau…")
+            self.data_page.worker_manager.run_async(
+                _plot_data_job, ce.StateSnapshot(sm), path, lambda: cancel[0], psd, use_progress=True,
+                on_progress=lambda pct, _msg: self._plot_export is cancel and bar.showMessage(
+                    f"Export Plot Data: {pct} % of the beads done"),
+                on_result=lambda out: finish(out, None),
+                on_error=lambda msg, _tb: finish(None, msg))
+
+        def finish(out, error):
+            self._plot_export = None
+            self.window.actionExportPlotData.setText("Export Plot Data…")
+            if error:
+                bar.showMessage(f"Plot data export failed: {error}", 10000)
+            elif out is None:
+                bar.showMessage("Plot data export stopped.", 5000)
+            else:
+                bar.showMessage(f"Exported {out.name}.", 10000)
+
+        start()
 
     def show_settings(self, setups=False, select=None):
         """Settings window (one, kept while the app runs); setups=True opens it on its Setups tab."""

@@ -51,6 +51,16 @@ UNITS = [  # (regex on column name, unit); first match wins
     (r"^(l1|l2)", "mm"),
     (r"^F_(PSD|AV|HV)$", "pN"),
     (r"^F_(PSD|AV|HV)_Jackknife_SE$", "pN"),
+    # plot data export
+    (r"^(Force|Force_Error)$", "pN"),
+    (r"^Tau$", "s"),
+    (r"^Sigma$", "nm"),
+    (r"^(Variance|Variance_Error)$", "nm²"),
+    (r"^Frequency$", "Hz"),
+    (r"^(PSD|PSD_Error)$", "nm²/Hz"),
+    (r"^Z$", "nm"),
+    (r"^Density$", "1/nm"),
+    (r"^(Lp|Lc)$", "nm"),
 ]
 
 
@@ -72,40 +82,43 @@ def _column(values):
         return v.astype(bool)
     if all(isinstance(x, (int, float, np.number)) and not isinstance(x, bool) for x in v):
         return v.astype(float)
-    return v.astype(str).astype(h5py.string_dtype())
+    # fixed-length UTF-8: compresses (variable-length strings sit uncompressed on the heap)
+    encoded = [str(x).encode() for x in v]
+    return np.array(encoded, dtype=f"S{max(1, max(map(len, encoded), default=1))}")
 
 
-def _write_table(group, name, df):
+def _write_table(group, name, df, descriptions=DESCRIPTIONS):
     columns = [str(c) for c in df.columns]
     arrays = [_column(df[c]) for c in df.columns]
-    dtype = np.dtype([(c, a.dtype if a.dtype != object else h5py.string_dtype()) for c, a in zip(columns, arrays)])
+    dtype = np.dtype([(c, a.dtype) for c, a in zip(columns, arrays)])
     data = np.empty(len(df), dtype=dtype)
     for c, a in zip(columns, arrays):
         data[c] = a
     ds = group.create_dataset(name, data=data, compression="gzip", shuffle=True)
-    ds.attrs["description"] = DESCRIPTIONS.get(name, "")
+    ds.attrs["description"] = descriptions.get(name, "")
     ds.attrs["columns"] = json.dumps(columns)
     ds.attrs["units"] = json.dumps({c: u for c in columns if (u := column_unit(c))})
 
 
-def write_calibration_file(path, tables, attrs, session_json):
+def write_calibration_file(path, tables, attrs, session_json, fmt=FORMAT, version=FORMAT_VERSION,
+                           descriptions=DESCRIPTIONS):
     """Write `tables` (name -> DataFrame) with root `attrs` and the session JSON."""
     with h5py.File(path, "w") as f:
-        f.attrs.update({"format": FORMAT, "format_version": FORMAT_VERSION,
+        f.attrs.update({"format": fmt, "format_version": version,
                         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"), **attrs})
         f.create_dataset("session", data=session_json, dtype=h5py.string_dtype())
         group = f.create_group("tables")
         for name, df in tables.items():
             if df is not None and len(df.columns):
-                _write_table(group, name, df)
+                _write_table(group, name, df, descriptions)
 
 
-def read_table(path, name):
-    """One table of a calibration file as a DataFrame (strings decoded)."""
+def read_table(path, name, fmt=FORMAT, version=FORMAT_VERSION):
+    """One table of a calibration (or plot data) file as a DataFrame (strings decoded)."""
     with h5py.File(path, "r") as f:
-        if f.attrs.get("format") != FORMAT:
-            raise ValueError(f"{path}: not a CALISTO calibration file")
-        if int(f.attrs.get("format_version", 0)) > FORMAT_VERSION:
+        if f.attrs.get("format") != fmt:
+            raise ValueError(f"{path}: not a {fmt} file")
+        if int(f.attrs.get("format_version", 0)) > version:
             raise ValueError(f"{path}: written by a newer CALISTO version")
         if f"tables/{name}" not in f:
             raise ValueError(f"{path}: no table '{name}'")

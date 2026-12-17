@@ -287,6 +287,9 @@ def plateau_record(state_manager, bid, pid, method):
 def _fit_curves(magpos, extension, force, usable, temp):
     """Double-exponential fit against magnet position and WLC fit against extension of one method's points.
 
+    extension: the mean extension of each plateau (the WLC describes the mean; the skew-normal location
+    sits above the mean at high force and would bias L_p up and L_c down).
+
     Returns {"dexp": {...} or None, "wlc": {...} or None, "notes": [str]}; a failed fit is a note, not an error.
     """
     out = {"dexp": None, "wlc": None, "notes": []}
@@ -325,15 +328,16 @@ def bead_curve(plateaus, use, cv, temp, cancelled=lambda: False):
     if cancelled():
         return None
     magpos, extension, forces, failures = bead_force_curve(plateaus)
+    extension_mean = np.array([mean_with_error(bead.trace[2])[0] for _, bead in plateaus], dtype=float)
     use = np.asarray(use, bool)
     fits = {}
     for method in FORCE_METHODS:
         usable = usable_force_points(forces[method]) & use
-        fits[method] = _fit_curves(magpos, extension, forces[method][:, 0], usable, temp)
+        fits[method] = _fit_curves(magpos, extension_mean, forces[method][:, 0], usable, temp)
     beads = [bead for _, bead in plateaus]
     check = gamma_check.bead_check(extension, _gammas(beads), beads[0].radius, cv, use) if beads else None
-    return {"magpos": magpos, "extension": extension, "forces": forces, "failures": failures,
-            "fits": fits, "gamma": check, "use": use}
+    return {"magpos": magpos, "extension": extension, "extension_mean": extension_mean, "forces": forces,
+            "failures": failures, "fits": fits, "gamma": check, "use": use}
 
 
 def _gammas(beads):
@@ -433,8 +437,23 @@ def export_calibration(method, path, state_manager, write_csv=False):
     if fitmodel not in ("Double Exponential", "Single Exponential"):
         raise ValueError(f"Unknown fit model: {fitmodel}")
     sample = path.stem
+    tables, params, curves = calibration_tables(state_manager, sample, fitmodel, fitparams)
+    session = session_engine.session_dict(state_manager)
+    export_engine.write_calibration_file(
+        path.with_suffix(".h5"), tables,
+        {"calisto_version": session["calisto_version"], "sample": sample,
+         "calibration_method": method, "model": fitmodel},
+        json.dumps(session, allow_nan=False))
+    _write_calibration_yaml(path.with_suffix(".yaml"), method, fitmodel, fitparams[method],
+                            params, curves, session["calisto_version"])
+    if write_csv:
+        export_engine.write_csv_tables(path, tables)
 
-    own, checks = export_all_bead_data(path, state_manager)
+
+def calibration_tables(state_manager, sample, fitmodel, fitparams):
+    """The tables of the calibration export (plateaus, master curve, rejections, beads, ...), with the
+    master-curve parameters and curves the YAML summary repeats."""
+    own, checks = export_all_bead_data(None, state_manager)
     own.insert(0, "Sample", sample)
     ext = state_manager.get_state("ext_plateaus")
     plateaus = own if ext is None else pd.concat([own, ext], ignore_index=True)
@@ -455,17 +474,7 @@ def export_calibration(method, path, state_manager, write_csv=False):
     if state_manager.get_state("offset_traces", None) is not None:
         from .offset_engine import batch_offsets
         tables["offsets"] = batch_offsets(state_manager)
-
-    session = session_engine.session_dict(state_manager)
-    export_engine.write_calibration_file(
-        path.with_suffix(".h5"), tables,
-        {"calisto_version": session["calisto_version"], "sample": sample,
-         "calibration_method": method, "model": fitmodel},
-        json.dumps(session, allow_nan=False))
-    _write_calibration_yaml(path.with_suffix(".yaml"), method, fitmodel, fitparams[method],
-                            params, curves, session["calisto_version"])
-    if write_csv:
-        export_engine.write_csv_tables(path, tables)
+    return tables, params, curves
 
 
 def _write_calibration_yaml(path, method, fitmodel, fitparams, params, curves, calisto_version):

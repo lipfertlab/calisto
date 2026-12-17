@@ -119,7 +119,7 @@ def averaged_reference(sigma, used):
 
 def threshold(sigma):
     """sigma above which a bead is flagged, per axis and tau: median x max(sqrt 2, exp(3 x 1.4826 x MAD log))."""
-    logs = np.log(sigma)
+    logs = np.log(np.maximum(sigma, np.finfo(float).tiny))  # still beads (sigma 0, e.g. simulated) stay finite
     med = np.median(logs, axis=2)
     mad = MAD_TO_SD * np.median(np.abs(logs - med[..., None]), axis=2)
     return np.exp(med) * np.maximum(HARM_FACTOR, np.exp(OUTLIER_K * mad))
@@ -221,6 +221,8 @@ def _white_variance(d, bad):
     if len(ms) < 2:
         return np.nan
     ms, av = np.asarray(ms, float), np.asarray(av)
+    if np.all(av == 0):  # perfectly still (e.g. simulated data without tracking noise)
+        return 0.0
     if not np.all(np.isfinite(av)) or np.any(av <= 0):
         return np.nan
     # weighted least squares (relative AV errors about equal: weight 1/AV), 2x2 normal equations in closed

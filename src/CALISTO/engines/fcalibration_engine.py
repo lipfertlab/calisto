@@ -79,7 +79,7 @@ def prepare_table(table, status_manager):
 
     for i in range(len(bead_specs)):
         item = QtWidgets.QCheckBox()
-        item.setChecked(bead_specs.iloc[i, 4])
+        item.setChecked(bool(bead_specs.iloc[i, 4]))
         item.stateChanged.connect(
             lambda state, row=i, col=4: table_cell_changed(
                 row, col, status_manager, table
