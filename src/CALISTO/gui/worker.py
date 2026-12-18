@@ -7,6 +7,7 @@ This module provides Worker classes and utilities to execute long-running
 computations asynchronously, preventing the GUI from freezing.
 """
 
+from shiboken6 import isValid
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QThread, Signal, Slot, Qt
 import traceback
 from typing import Callable, Any, Optional
@@ -132,6 +133,9 @@ class WorkerManager(QObject):
         app = QCoreApplication.instance()
         if app is not None:  # a QThread destroyed while running aborts the app: let running work end first
             app.aboutToQuit.connect(self.wait_all)
+        # this manager deleted with its page: the application waits at quit for the threads still running
+        self.destroyed.connect(lambda *_, threads=self.active_threads:
+                               [_adopt(t) for t in list(threads) if isValid(t) and t.isRunning()])
     
     def run_async(
         self,
@@ -186,7 +190,9 @@ class WorkerManager(QObject):
         }
         if self.retired:
             return None, None
-        thread = QThread(self.parent_widget)  # Set parent to keep thread alive
+        # owned by the application, not the page: deleting the page that started it (a closed widget) must
+        # not destroy a running QThread, which aborts the program; it deletes itself when it ends
+        thread = QThread(QCoreApplication.instance() or self.parent_widget)
         # macOS gives secondary threads 512 KB; OpenBLAS (np.linalg.inv) needs more and dies with SIGBUS
         thread.setStackSize(WORKER_STACK_SIZE)
         

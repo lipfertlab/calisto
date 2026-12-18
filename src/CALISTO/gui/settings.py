@@ -24,7 +24,7 @@ FIELDS = {  # config key: spin box name
     "magnet_time_to_seconds": "magnetTimeSpin",
 }
 # preference: default (None = not set)
-DEFAULTS = {"radius_cv": DEFAULT_CV, "temperature": None, "mask_reference_glitches": True,
+DEFAULTS = {"radius_cv": DEFAULT_CV, "temperature": 293.0, "mask_reference_glitches": True,
             "mask_rotation_glitches": True, "fit_processes": None}
 
 
@@ -110,7 +110,7 @@ class SettingsWindow(QWidget):
         # defaults and performance: stored at once
         self._show_preferences()
         ui.cvSpin.valueChanged.connect(lambda v: set_preference("radius_cv", v / 100 if v > 0 else None))
-        ui.temperatureSpin.valueChanged.connect(lambda v: set_preference("temperature", v if v > 0 else None))
+        ui.temperatureSpin.valueChanged.connect(lambda v: set_preference("temperature", v))  # 0 is kept: "Not set"
         ui.maskReferenceCheck.toggled.connect(lambda on: set_preference("mask_reference_glitches", on))
         ui.maskRotationCheck.toggled.connect(lambda on: set_preference("mask_rotation_glitches", on))
         ui.processesSpin.valueChanged.connect(self._processes_changed)
@@ -156,7 +156,7 @@ class SettingsWindow(QWidget):
         ui.nameEdit.setText(name or "")
         for key, spin in FIELDS.items():
             getattr(ui, spin).setValue(float(entry.get(key, 1.0)))
-        ui.axisCombo.setCurrentText(entry.get("variance_axis", "x"))
+        ui.axisCombo.setCurrentText(entry.get("field_axis", entry.get("variance_axis", "x")))
         self._filling = False
         ui.detailGroup.setEnabled(name is not None)
         ui.removeButton.setEnabled(name is not None and len(self.setups) > 1)
@@ -177,7 +177,8 @@ class SettingsWindow(QWidget):
             return
         ui = self.ui
         entry = {key: getattr(ui, spin).value() for key, spin in FIELDS.items()}
-        entry["variance_axis"] = ui.axisCombo.currentText()
+        entry["field_axis"] = ui.axisCombo.currentText()
+        entry.pop("variance_axis", None)  # older name
         new = ui.nameEdit.text().strip() or name
         if new != name and new in self.setups:
             ui.nameEdit.setText(name)  # names are unique
@@ -191,7 +192,7 @@ class SettingsWindow(QWidget):
         while name in self.setups:
             name, n = f"{base} {n}", n + 1
         entry = (copy.deepcopy(self.setups[source]) if source else
-                 {key: 1.0 for key in FIELDS} | {"variance_axis": "x"})
+                 {key: 1.0 for key in FIELDS} | {"field_axis": "x"})
         self._change(f"{'Duplicate' if source else 'Add'} Setup", {**self.setups, name: entry}, name)
         self.ui.nameEdit.setFocus()
         self.ui.nameEdit.selectAll()

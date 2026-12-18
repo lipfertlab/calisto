@@ -29,7 +29,7 @@ COLUMNS = ("Use", "Plateaus", "γ check", "F_max (pN)", "L_p (nm)", "L_c (nm)", 
 USE, PLATEAUS, GAMMA, FMAX, LP, LC, FAILED, NOTE = range(len(COLUMNS))
 PARAMS = ("F_max (pN)", "l₁ (mm)", "l₂ (mm)", "L_p (nm)", "L_c (nm)")
 INPUT_KEYS = ("bead_pos", "plateaus", "mag_pos", "axis", "bead_specs", "inclusion", "reference_clean", "fsample",
-              "bead_radius", "temperature", "bead_radius_cv")
+              "bead_radius", "temperature", "bead_radius_cv", "pendulum", "viscosity")
 EXCLUDED_NOTES = {
     TestResult.EXCLUDED_BY_USER_REFPLOTTER: "excluded on the Reference beads page",
     TestResult.EXCLUDED_BY_USER_TRACEPLOTTER: "excluded on the Data page",

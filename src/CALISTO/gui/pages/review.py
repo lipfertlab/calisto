@@ -19,7 +19,7 @@ GROUPS = (("beads", "Beads not used", "None: all beads are used."),
           ("fits", "Forces that could not be fitted", "None: every fit succeeded."),
           ("warnings", "Used, with a warning", "None."))
 INPUT_KEYS = ("bead_pos", "plateaus", "mag_pos", "axis", "bead_specs", "inclusion", "reference_clean", "fsample",
-              "bead_radius", "bead_radius_cv", "temperature", "offsets", "stability")
+              "bead_radius", "bead_radius_cv", "temperature", "offsets", "stability", "pendulum", "viscosity")
 
 
 class ReviewPage(QWidget):
@@ -54,8 +54,11 @@ class ReviewPage(QWidget):
         ui.exportButton.clicked.connect(self.export)
         self._refresh_timer = QTimer(self, singleShot=True, interval=300)
         self._refresh_timer.timeout.connect(self.refresh)
-        state_manager.stateChanged.connect(
-            lambda state: state.get("last_modified") in INPUT_KEYS and self._refresh_timer.start())
+        state_manager.stateChanged.connect(self._state_changed)
+
+    def _state_changed(self, state):
+        if state.get("last_modified") in INPUT_KEYS:
+            self._refresh_timer.start()
 
     def showEvent(self, event):
         super().showEvent(event)

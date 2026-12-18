@@ -28,9 +28,9 @@ FORMAT_VERSION = 1
 ENUMS = {cls.__name__: cls for cls in (BeadType, TetherType, TestResult, OffsetType, FileType)}
 
 # Settings and choices, in the order they are restored.
-SETTINGS = ["config_setup", "axis", "temperature", "bead_radius", "bead_radius_cv", "fsample"]
+SETTINGS = ["config_setup", "axis", "field_axis", "pendulum", "temperature", "bead_radius", "bead_radius_cv", "viscosity", "fsample"]
 CHOICES = ["bead_specs", "offset_type", "offset_constant", "offset_filter", "offset_filter_saved",
-           "tolerance", "minplateau", "plateaus", "inclusion", "stability", "mask_reference_glitches", "mask_rotation_glitches", "offset_methods",
+           "tolerance", "minplateau", "plateau_trim", "plateaus", "inclusion", "stability", "mask_reference_glitches", "mask_rotation_glitches", "offset_methods",
            "master_curve_model", "master_curve_force_ub", "master_curve_method"]
 ROTATION_CHOICES = ["rotation_classification", "rotation_review"]
 

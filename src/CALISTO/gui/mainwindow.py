@@ -475,7 +475,8 @@ class MainWindow(QObject):
         if state.get("config_setup"):
             parts.append(f"Setup {state['config_setup']}")
         if state.get("axis") is not None:
-            parts.append(f"axis {'xyz'[state['axis']]}")
+            long = state.get("pendulum") == "long"
+            parts.append(f"{'long' if long else 'short'} pendulum, axis {'xyz'[state['axis']]}")
         if state.get("bead_radius") is not None:
             cv = state.get("bead_radius_cv")
             parts.append(f"R {state['bead_radius']:g} nm" + (f" ± {100 * cv:g} %" if cv is not None else ""))

@@ -141,10 +141,10 @@ class MagPosPlotterWindow(QWidget):
             minplateau = self.state_manager.get_state("minplateau")
 
             if tolerance is None:
-                tolerance = 2.5e-4
+                tolerance = 3.5e-4
                 self.state_manager.set_state("tolerance", tolerance)
             if minplateau is None:
-                minplateau = 1000
+                minplateau = int(round(15 * self.state_manager.get_state("fsample")))
                 self.state_manager.set_state("minplateau", minplateau)
 
             plateaus = engine.identify_plateaus(magpos, tolerance, minplateau)

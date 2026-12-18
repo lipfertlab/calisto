@@ -61,6 +61,7 @@ UNITS = [  # (regex on column name, unit); first match wins
     (r"^Z$", "nm"),
     (r"^Density$", "1/nm"),
     (r"^(Lp|Lc)$", "nm"),
+    (r"^Bead_Radius_(Error_)?(PSD|AV|HV)$", "nm"),
 ]
 
 

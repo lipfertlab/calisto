@@ -93,6 +93,45 @@
         </property>
        </widget>
       </item>
+      <item row="4" column="0">
+       <widget class="QLabel" name="trimLabel">
+        <property name="text">
+         <string>T&amp;rim (s)</string>
+        </property>
+        <property name="buddy">
+         <cstring>trimSpin</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="1">
+       <widget class="QDoubleSpinBox" name="trimSpin">
+        <property name="accessibleName">
+         <string>Trim at both ends of each plateau in seconds</string>
+        </property>
+        <property name="toolTip">
+         <string>Seconds cut from the start and the end of every detected plateau</string>
+        </property>
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="maximum">
+         <double>100000.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>1.000000000000000</double>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="1">
+       <widget class="QLabel" name="trimNote">
+        <property name="text">
+         <string>Cut from both ends before the length check.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
      </layout>
     </widget>
    </item>
@@ -167,6 +206,7 @@
  <tabstops>
   <tabstop>toleranceSpin</tabstop>
   <tabstop>minLengthSpin</tabstop>
+  <tabstop>trimSpin</tabstop>
   <tabstop>splitButton</tabstop>
   <tabstop>removeButton</tabstop>
   <tabstop>continueButton</tabstop>

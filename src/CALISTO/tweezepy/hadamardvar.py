@@ -21,7 +21,7 @@ except ImportError:  # pragma: no cover - numba is an optional speedup
 
 
 from warnings import warn
-from .allanvar import m_generator, noise_id, edf_greenhall, edf_approx
+from .allanvar import MIN_AVERAGED, m_generator, noise_id, edf_greenhall, edf_approx
 
 prange = range
 
@@ -160,7 +160,7 @@ def hvar(data, rate=1.0, taus="octave", overlapping=True, edf="real"):
     if edf == "real":
         edfs = np.empty(len(m))
         for i, mj in enumerate(m):
-            if N // mj > 32:
+            if N // mj > MIN_AVERAGED:
                 alpha_int = noise_id(data, mj)[0]
                 if (alpha_int < 3) and (alpha_int > -5):
                     edfs[i] = edf_greenhall(

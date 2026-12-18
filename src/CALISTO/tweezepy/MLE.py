@@ -3,7 +3,7 @@ This file is part of tweezepy.py
 """
 
 from autograd.scipy.stats import gamma
-from autograd import hessian
+from autograd import hessian, jacobian
 from inspect import signature
 from scipy.optimize import minimize
 from scipy import stats
@@ -253,15 +253,13 @@ class MLEfit(MCMC):
         # Log likelihood
         self.gd = Gamma_Distribution(shape,y)
         self.logL = lambda p: self.gd.logpdf(self.func(*p)).sum()
-        # Negative log likelihood (plus the prior on one parameter, if any: maximum a posteriori)
-        prior = getattr(self, "prior", None)
-        if prior is None:
-            self.negLL = lambda p: -self.logL(p)
-        else:
-            i, mu, s = prior
-            # cov = 2 H^-1 below (the likelihood of correlated AV/HV/PSD points counts each point twice),
-            # so the prior enters with weight 2: its information on p[i] is then exactly 1/s^2
-            self.negLL = lambda p: -self.logL(p) + (p[i] - mu) ** 2 / s ** 2
+        # Negative log likelihood plus normal priors on single parameters, if any (maximum a posteriori).
+        # priors: {"noise": (i, mu, s), "radius": (i, mu, s)}, each optional
+        priors = getattr(self, "priors", None) or {}
+        terms = list(priors.values())
+        # cov = 2 H^-1 below (the likelihood of correlated AV/HV/PSD points counts each point twice),
+        # so a prior enters with weight 2: its information on p[i] is then exactly 1/s^2
+        self.negLL = lambda p: -self.logL(p) + sum((p[i] - mu) ** 2 / s ** 2 for i, mu, s in terms)
         # Minimize negative log likelihood
         self.fit = minimize(self.negLL,x0=self.guess,method = 'Nelder-Mead',**minimizer_kwargs)
         # Save minimizer fit results
@@ -298,11 +296,23 @@ class MLEfit(MCMC):
         for i,p in enumerate(self.names):
             results['%s'%p] = self.params[i]
             results['%s_error'%p] = self.std_errors[i]
-        if prior is not None:  # tracking noise as a standard deviation per frame, and its distance from the prior
-            i, mu, s = prior
+        if "noise" in priors:  # tracking noise as a standard deviation per frame, and its distance from the prior
+            i, mu, s = priors["noise"]
             results['e'] = float(np.exp(0.5 * self.params[i]))
             results['e_error'] = 0.5 * results['e'] * float(self.std_errors[i])
             results['noise_pull'] = float((self.params[i] - mu) / s)
+        if "radius" in priors:  # bead radius (fitted as ln R) and its distance from the prior
+            i, mu, s = priors["radius"]
+            results['R'] = float(np.exp(self.params[i]))
+            results['R_error'] = results['R'] * float(self.std_errors[i])
+            results['radius_pull'] = float((self.params[i] - mu) / s)
+            if 'k' in self.names:  # for F = k (L + R): the fitted k and R are correlated
+                results['k_R_cov'] = results['R'] * float(self.cov[self.names.index('k'), i])
+            derived = getattr(self, "derived", None)  # quantities computed from the parameters, e.g. gamma(R)
+            for name, f in (derived or {}).items():
+                grad = _real_np.asarray(jacobian(f)(_real_np.asarray(self.params, float)), float)
+                results[name] = float(f(self.params))
+                results[name + '_error'] = float(_real_np.sqrt(grad @ _real_np.asarray(self.cov) @ grad))
         # Calculate fit support and p-value
         ks = stats.kstest(residuals,'chi2',args=(self.nfree,))
         self.support,self.p = ks

@@ -20,10 +20,10 @@ import numpy as np
 
 
 from scipy.signal import welch, detrend
-from .allanvar import avar, totvar
+from .allanvar import MIN_AVERAGED, avar, totvar
 from .hadamardvar import hvar
 from .MLE import MLEfit, Gamma_Distribution
-from .expressions import aliasPSD, lansdorpPSD, SMMAV, SMMHV, HV_noise
+from .expressions import aliasPSD, lansdorpPSD, SMMAV, SMMHV, HV_noise, long_pendulum, translational_drag
 
 
 class calibration(MLEfit):
@@ -223,6 +223,8 @@ class calibration(MLEfit):
         scale_covar=False,
         minimizer_kwargs=None,
         noise_prior=None,
+        long_pendulum_geometry=None,
+        radius_prior=None,
     ):
         """
         Estimate parameters and uncertainties via maximum likelihood estimation.
@@ -238,6 +240,15 @@ class calibration(MLEfit):
             (mu, s): fit the white tracking-noise variance per frame as lnv = ln(e^2) with a normal prior
             N(mu, s) on lnv (log-normal on e^2); the fit is then the maximum a posteriori. Implies
             tracking_error; gamma, kappa and epsilon must not be fixed.
+        long_pendulum_geometry : (float, float), optional
+            (L, R) in nm: fit the long pendulum axis (coupled translation and rotation, two modes;
+            expressions.long_pendulum) instead of a single trap. kappa is then F / (L + R) and gamma
+            the translational drag along the axis. Only for the built-in SMMAV, SMMHV and lansdorpPSD.
+        radius_prior : (float, float, float), optional
+            (R0, cv, eta), long pendulum only: fit the bead radius instead of gamma. Both drags follow
+            from R (gamma_x = 6 pi eta R C_par, gamma_phi = 8 pi eta R^3 C_phi); ln R has the normal prior
+            N(ln R0, sqrt(ln(1 + cv^2))). Parameters (lnR, k, noise); results add R, R_error,
+            radius_pull and the derived g, g_error. eta in pN s/nm^2.
         guess : list, optional
             Initial parameter guesses, by default None
         gamma : float, optional
@@ -268,13 +279,21 @@ class calibration(MLEfit):
         for key, d in self.data_init.items():
             self.data[key] = d[msk]
         x = self.data["x"]
+        if radius_prior is not None and long_pendulum_geometry is None:
+            raise ValueError("radius_prior needs long_pendulum_geometry.")
+        if long_pendulum_geometry is None:
+            mode = lambda f: f
+        elif fitfunc in (None, "SMMAV", "SMMHV", "lansdorpPSD"):
+            mode = lambda f: long_pendulum(f, *long_pendulum_geometry)
+        else:
+            raise ValueError("long_pendulum_geometry needs the built-in SMMAV, SMMHV or lansdorpPSD.")
 
         if isinstance(self, AV):
             if not fitfunc:
                 fitfunc = "SMMAV"
             if fitfunc == "SMMAV":
                 ts = 1 / self.fsample
-                func = lambda g, k, e: SMMAV(x, ts, g, k, e, kT=kT)
+                func = base = lambda g, k, e, **r: mode(SMMAV)(x, ts, g, k, e, kT=kT, **r)
                 func = self._predefined(
                     func,
                     gamma=gamma,
@@ -295,7 +314,7 @@ class calibration(MLEfit):
                 fitfunc = "SMMHV"
             if fitfunc == "SMMHV":
                 ts = 1 / self.fsample
-                func = lambda g, k, e: SMMHV(x, ts, g, k, e, kT=kT)
+                func = base = lambda g, k, e, **r: mode(SMMHV)(x, ts, g, k, e, kT=kT, **r)
                 func = self._predefined(
                     func,
                     gamma=gamma,
@@ -325,7 +344,7 @@ class calibration(MLEfit):
                 fitfunc = "lansdorpPSD"
 
             if fitfunc == "lansdorpPSD":
-                func = lambda g, k, e: lansdorpPSD(x, self.fsample, g, k, e, kT=kT)
+                func = base = lambda g, k, e, **r: mode(lansdorpPSD)(x, self.fsample, g, k, e, kT=kT, **r)
                 func = self._predefined(
                     func,
                     gamma=gamma,
@@ -353,11 +372,27 @@ class calibration(MLEfit):
 
         if noise_prior is not None and (gamma or kappa or epsilon is not None):
             raise ValueError("noise_prior needs gamma, kappa and the noise all free.")
+        self.derived = None
+        if radius_prior is not None:
+            if fitfunc not in ("SMMAV", "SMMHV", "lansdorpPSD") or gamma or kappa or epsilon is not None:
+                raise ValueError("radius_prior needs the built-in SMMAV, SMMHV or lansdorpPSD, all free.")
+            R0, cv, eta = (float(v) for v in radius_prior)
+            L = long_pendulum_geometry[0]
+            drag = lambda lnR: translational_drag(anp.exp(lnR), L, eta)
+            if noise_prior is not None:
+                func = lambda lnR, k, lnv: base(drag(lnR), k, anp.exp(0.5 * lnv), radius=anp.exp(lnR))
+            elif tracking_error:
+                func = lambda lnR, k, e: base(drag(lnR), k, e, radius=anp.exp(lnR))
+            else:
+                func = lambda lnR, k: base(drag(lnR), k, 0., radius=anp.exp(lnR))
+            self.derived = {"g": lambda p: drag(p[0])}
         self.func = func
         # If no guess provided, make default guess
         if not guess:
             # make default guess based on Stoke's drag and equipartition theorem
             guess = self._make_guess(kT=kT, viscosity=viscosity, radius=radius)
+            if radius_prior is not None:
+                guess[0] = np.log(R0)  # start at the prior centre
             if gamma:
                 guess.pop(0)
             if kappa:
@@ -367,7 +402,11 @@ class calibration(MLEfit):
             elif tracking_error and epsilon is None:
                 guess.append(0.0)
         self.guess = guess
-        self.prior = None if noise_prior is None else (len(guess) - 1, float(noise_prior[0]), float(noise_prior[1]))
+        self.priors = {}
+        if noise_prior is not None:
+            self.priors["noise"] = (len(guess) - 1, float(noise_prior[0]), float(noise_prior[1]))
+        if radius_prior is not None:
+            self.priors["radius"] = (0, float(np.log(R0)), float(np.sqrt(np.log1p(cv ** 2))))
         MLEfit.__init__(
             self,
             pedantic=pedantic,
@@ -447,6 +486,8 @@ class AV(calibration):
             )
         elif mode == "totvar":
             taus, edfs, oavs = totvar(trace, rate=fsample, taus=taus, edf=edf)
+        keep = len(trace) // np.rint(taus * fsample).astype(int) > MIN_AVERAGED  # too few averaged values: left out
+        taus, edfs, oavs = taus[keep], edfs[keep], oavs[keep]
         self.x = taus
         self.y = oavs
         self.shape = edfs / 2
@@ -563,6 +604,8 @@ class HV(calibration):
         elif mode == "totvar":
             # taus, edfs, oavs = totvar(trace, rate = fsample, taus = taus,edf=edf)
             raise NotImplementedError
+        keep = len(trace) // np.rint(taus * fsample).astype(int) > MIN_AVERAGED  # too few averaged values: left out
+        taus, edfs, ohvs = taus[keep], edfs[keep], ohvs[keep]
         self.x = taus
         self.y = ohvs
         self.shape = edfs / 2

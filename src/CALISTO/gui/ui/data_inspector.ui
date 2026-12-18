@@ -293,10 +293,10 @@
       <item row="5" column="0">
        <widget class="QLabel" name="axisLabel">
         <property name="text">
-         <string>Variance axis</string>
+         <string>Magnetic field axis</string>
         </property>
         <property name="toolTip">
-         <string>Lateral axis along the magnetic field, used for the variance and the fits</string>
+         <string>Lateral camera axis parallel to the magnetic field (the short pendulum axis)</string>
         </property>
         <property name="buddy">
          <cstring>axisCombo</cstring>
@@ -321,6 +321,62 @@
        <widget class="QLabel" name="axisNote">
         <property name="wordWrap">
          <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="7" column="0">
+       <widget class="QLabel" name="pendulumLabel">
+        <property name="text">
+         <string>Pendulum axis</string>
+        </property>
+        <property name="toolTip">
+         <string>Short pendulum: the lateral axis parallel to the field. Long pendulum: the lateral axis across the field, where the bead also rotates (Daldrop et al. 2015). The extension is always z.</string>
+        </property>
+        <property name="buddy">
+         <cstring>pendulumCombo</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="7" column="1">
+       <widget class="QComboBox" name="pendulumCombo">
+        <item>
+         <property name="text">
+          <string>Short</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>Long</string>
+         </property>
+        </item>
+       </widget>
+      </item>
+      <item row="8" column="0">
+       <widget class="QLabel" name="viscosityLabel">
+        <property name="text">
+         <string>Viscosity (mPa·s)</string>
+        </property>
+        <property name="toolTip">
+         <string>Viscosity of the buffer at the measurement temperature. Used on the long pendulum to fit the bead radius from the drag. &quot;Water&quot;: water at the entered temperature.</string>
+        </property>
+        <property name="buddy">
+         <cstring>viscositySpin</cstring>
+        </property>
+       </widget>
+      </item>
+      <item row="8" column="1">
+       <widget class="QDoubleSpinBox" name="viscositySpin">
+        <property name="decimals">
+         <number>3</number>
+        </property>
+        <property name="maximum">
+         <double>100.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.010000000000000</double>
+        </property>
+        <property name="specialValueText">
+         <string>Water</string>
         </property>
        </widget>
       </item>
@@ -367,6 +423,8 @@
   <tabstop>cvSpin</tabstop>
   <tabstop>temperatureSpin</tabstop>
   <tabstop>axisCombo</tabstop>
+  <tabstop>pendulumCombo</tabstop>
+  <tabstop>viscositySpin</tabstop>
   <tabstop>continueButton</tabstop>
  </tabstops>
  <resources/>

@@ -91,12 +91,13 @@ def _fit_bead(bead, need_ext, methods):
             eom[method] = bead._EoMparams[method]
         except np.linalg.LinAlgError as error:
             eom[method] = {"error": str(error)}
-    return (bead.get_extension() if need_ext else None), eom, bead._eom_options
+    # the long pendulum fit computes the extension anyway: hand it back
+    return (bead.get_extension() if need_ext or bead.lever() else None), eom, bead._eom_options
 
 
 def _missing(bead, need_ext):
     ext = need_ext and (bead._extension is None or bead.outdated["ext"])
-    stale = bead.outdated["eom"] or bead._eom_options != (bead.kT, False, getattr(bead, "noise_prior", None))
+    stale = bead.outdated["eom"] or bead._eom_options != bead.eom_options()
     methods = tuple(m for m in FORCE_METHODS if stale or m not in bead._EoMparams)
     return ext, methods
 
@@ -125,7 +126,7 @@ def fill_caches(beads, need_ext=True, progress=None, cancelled=lambda: False):
     pending, keys = {}, {}
     with _inflight_lock:
         for bead, ext, methods in jobs:
-            settings = (bead.fs, bead.ax, bead.radius, bead.kT, getattr(bead, "noise_prior", None))
+            settings = (bead.fs, bead.ax, bead.radius, bead.kT, getattr(bead, "noise_prior", None), bead.lever())
             key = (id(bead), id(bead.trace), settings, ext, methods)
             entry = _inflight.get(key)
             if entry is None or entry[0].cancelled():
@@ -148,12 +149,13 @@ def fill_caches(beads, need_ext=True, progress=None, cancelled=lambda: False):
                     continue
                 ext, eom, eom_options = future.result()
                 done += 1
-                if (bead.fs, bead.ax, bead.radius, bead.kT, getattr(bead, "noise_prior", None)) != settings:
+                if (bead.fs, bead.ax, bead.radius, bead.kT, getattr(bead, "noise_prior", None),
+                        bead.lever()) != settings:
                     continue
                 if ext is not None and bead.trace is trace:
                     bead._extension = ext
                     bead.outdated["ext"] = False
-                if eom and (bead.ax != 2 or bead.trace is trace):
+                if eom and ((bead.ax != 2 and not bead.lever()) or bead.trace is trace):  # z feeds these fits
                     if bead._eom_options != eom_options:
                         bead._EoMparams.clear()
                         bead._force.clear()

@@ -35,7 +35,7 @@ SAMPLE_SYMBOLS = ("o", "s", "t", "d", "star", "p", "h", "t1")  # this session fi
 COLUMNS = ("Sample", "ŝ", "u(ŝ)", "χ²/(N-1)", "N", "γ*/median", "Left-out RMS", "γ check")
 SAMPLE, SCALE, SCALE_ERR, CHI2, NPTS, GSTAR, LOO, GAMMA = range(len(COLUMNS))
 INPUT_KEYS = ("bead_pos", "plateaus", "mag_pos", "axis", "bead_specs", "inclusion", "reference_clean", "fsample",
-              "bead_radius", "temperature", "bead_radius_cv", "stability")
+              "bead_radius", "temperature", "bead_radius_cv", "stability", "pendulum", "viscosity")
 IMPORT_KEYS = ("ext_plateaus", "ext_mag_pos", "ext_forces", "data_files")
 
 

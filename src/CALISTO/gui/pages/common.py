@@ -395,8 +395,7 @@ def measurements_or_build(state_manager, worker_manager, retry):
             if getattr(state_manager, "_measurement_build", None) == key:
                 ce.store_built_measurements(state_manager, built)
                 state_manager._measurement_build, state_manager._measurement_built = None, key
-                for callback in list(retries):
-                    callback()
+                _call_retries(retries)
 
         worker_manager.run_async(ce.build_measurements, *job, on_result=done,
                                  on_error=lambda msg, _tb: _build_failed(state_manager, key, retries))
@@ -410,8 +409,19 @@ def _build_failed(state_manager, key, retries):
     """After a failed build the callers run prepare themselves once, which raises the error they report."""
     if getattr(state_manager, "_measurement_build", None) == key:
         state_manager._measurement_build, state_manager._measurement_failed = None, key
-        for callback in list(retries):
-            callback()
+        _call_retries(retries)
+
+
+def _call_retries(retries):
+    """Call every waiting page's retry, dropping those whose page is gone (a new analysis replaces the
+    pages; a bound method of a deleted QObject, e.g. its QTimer.start, would raise RuntimeError)."""
+    from shiboken6 import isValid
+    for callback in list(retries):
+        owner = getattr(callback, "__self__", None)
+        if owner is not None and hasattr(owner, "metaObject") and not isValid(owner):
+            retries.remove(callback)
+            continue
+        callback()
 
 
 def on_screen(page):
@@ -493,6 +503,7 @@ def record_changes(undo_stack, signal, text, get, set_, merge=None):
     def changed(*_):
         value = get()
         if not ValueEdit.applying and value != last[0]:
-            undo_stack.push(ValueEdit(text(value) if callable(text) else text, set_, last[0], value, merge))
+            undo_stack.push(ValueEdit(text(value) if callable(text) else text, set_, last[0], value, merge,
+                                      done=True))
         last[0] = value
     signal.connect(changed)

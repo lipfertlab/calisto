@@ -22,6 +22,10 @@ except ImportError:  # pragma: no cover - numba is optional
 
 from warnings import warn
 
+# noise_id (lag-1 autocorrelation) is trusted only with more than this many averaged values N // m;
+# AV and HV points with fewer are left out of the fits (too noisy an estimate)
+MIN_AVERAGED = 64
+
 prange = range
 
 
@@ -165,7 +169,7 @@ def avar(data, rate=1.0, taus="octave", overlapping=True, edf="approx"):
     if edf == "real":
         edfs = np.empty(len(m))
         for i, mj in enumerate(m):
-            if N // mj > 32:
+            if N // mj > MIN_AVERAGED:
                 alpha_int = noise_id(data, mj)[0]
                 if (alpha_int < 3) and (alpha_int > -3):
                     edfs[i] = edf_greenhall(alpha_int, 2, mj, N)

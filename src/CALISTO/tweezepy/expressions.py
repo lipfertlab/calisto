@@ -185,3 +185,73 @@ def aliasPSD(f,fs,a,k,e, kT = 4.1):
         theoretical power spectral density.
     """
     return kT/(k*fs) * (np.sinh(k/(a*fs))/(np.cosh(k/(a*fs))-np.cos(2*np.pi*f/fs))) + pow(e,2)/fs
+
+
+def wall_corrections(L, R):
+    """
+    Drag of a sphere of radius R whose surface is L above a wall, relative to bulk: C_par for translation
+    parallel to the wall (Faxen; Daldrop 2015 SM Eq. S10) and C_phi for rotation about an axis parallel
+    to the wall (SM Eq. S12, Goldman, Cox & Brenner 1967).
+    """
+    q = R / (L + R)
+    c_par = 1. / (1. - 9. / 16. * q + q ** 3 / 8. - 45. / 256. * q ** 4 - q ** 5 / 16.)
+    c_rot = 1. / (1. - 5. / 16. * q ** 3)
+    return c_par, c_rot
+
+
+def translational_drag(R, L, eta):
+    """gamma_x = 6 pi eta R C_par(L, R) (pN s/nm for eta in pN s/nm^2, lengths in nm); Daldrop 2015 Eq. 11."""
+    return 6. * np.pi * eta * R * wall_corrections(L, R)[0]
+
+
+def long_pendulum_modes(g, k, L, R):
+    """
+    The two independent modes of a bead on the long pendulum axis (perpendicular to the field),
+    whose sideways translation is coupled to its free rotation about the field axis.
+    Daldrop et al. (2015) Biophys. J. 108:2550, Eqs. 11-16 and SM Eqs. S10, S12.
+
+    The coupled Langevin equations Gamma q' = -K q + noise for q = (x, phi), with
+    K = F [[1/L, -R/L], [-R/L, R^2/L + R]], F = k (L + R) and Gamma = diag(g, rho g), become two
+    independent Ornstein-Uhlenbeck modes in the coordinates Gamma^(1/2) q. Mode i (eigenvalue l_i of
+    Gamma^(-1/2) K Gamma^(-1/2), weight w_i = squared x component of its unit eigenvector) acts on x as a
+    single trapped bead with g_i = g / w_i and k_i = l_i g_i; sum(1/k_i) = 1/k.
+
+    Parameters
+    ----------
+    g : float
+        Translational drag coefficient along x (pN s/nm).
+    k : float
+        Stiffness of the long pendulum, F / (L + R) (pN/nm).
+    L : float
+        Tether extension (nm): gap between the bead and the surface.
+    R : float
+        Bead radius (nm).
+
+    Returns
+    -------
+    g1, k1, g2, k2 : the slow and the fast mode.
+    """
+    c_par, c_rot = wall_corrections(L, R)
+    rho = 4. / 3. * R ** 2 * c_rot / c_par  # g_phi / g = 8 pi eta R^3 C_phi / (6 pi eta R C_par)
+    F = k * (L + R)
+    a = F / (L * g)
+    d = F * (R * R / L + R) / (rho * g)
+    b2 = (F * R / L) ** 2 / (rho * g * g)
+    mean, root = (a + d) / 2., np.sqrt(((a - d) / 2.) ** 2 + b2)
+    l1, l2 = mean - root, mean + root
+    w1 = (a - l2) / (l1 - l2)
+    g1, g2 = g / w1, g / (1. - w1)
+    return g1, l1 * g1, g2, l2 * g2
+
+
+def long_pendulum(func, L, R):
+    """
+    Long-pendulum version of a single-trap expression func(x, s, g, k, e, kT) (lansdorpPSD, SMMAV,
+    SMMHV): the sum over the two modes of long_pendulum_modes, with the tracking noise counted once.
+    radius (keyword) replaces R when the radius is a fit parameter.
+    PSD, AV and HV are linear in the autocorrelation, which is the sum of the modes' autocorrelations.
+    """
+    def two_modes(x, s, g, k, e, kT=4.1, radius=None):
+        g1, k1, g2, k2 = long_pendulum_modes(g, k, L, R if radius is None else radius)
+        return func(x, s, g1, k1, e, kT=kT) + func(x, s, g2, k2, 0., kT=kT)
+    return two_modes

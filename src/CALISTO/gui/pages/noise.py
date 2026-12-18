@@ -25,7 +25,8 @@ from ..plotitems import LogErrorBarItem
 from .common import Envelope, PalettePlot, PlotPanel, build_panes, fit_table_height, measurements_or_build
 
 FIT_METHODS = ("PSD", "AV", "HV")
-INPUT_KEYS = ("bead_pos", "plateaus", "axis", "bead_specs", "inclusion", "reference_clean", "fsample", "time")
+INPUT_KEYS = ("bead_pos", "plateaus", "axis", "bead_specs", "inclusion", "reference_clean", "fsample", "time",
+              "pendulum", "viscosity", "bead_radius", "bead_radius_cv", "temperature")
 # what the fits of the selected plateau depend on (besides its bead's ticks)
 FIT_KEYS = ("bead_pos", "plateaus", "mag_pos", "bead_specs", "fsample", "axis", "bead_radius", "temperature",
             "bead_radius_cv", "offsets", "reference_clean", "stability")

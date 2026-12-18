@@ -188,6 +188,37 @@ def process_bead_data_time_units(time, state_manager):
     return time * const
 
 
+PENDULUMS = ("short", "long")
+
+
+def water_viscosity(temperature):
+    """Viscosity of water (pN s/nm^2) at `temperature` (K): Kestin, Sokolov & Wakeham (1978)
+    J. Phys. Chem. Ref. Data 7:941, log10(eta/eta20) = (20 - t)/(t + 96) (1.2364 - 1.37e-3 (20 - t)
+    + 5.7e-6 (20 - t)^2), eta20 = 1.0020 mPa s, t in deg C (0.1 % from 0 to 100 deg C)."""
+    t = float(temperature) - 273.15
+    d = 20.0 - t
+    return 1.0020e-9 * 10 ** (d / (t + 96.0) * (1.2364 - 1.37e-3 * d + 5.7e-6 * d * d))
+
+
+def check_pendulum(pendulum):
+    """Short pendulum (the axis along the field) or long pendulum (perpendicular to it; Daldrop 2015)."""
+    if pendulum not in PENDULUMS:
+        raise ValueError(f"Unknown pendulum: {pendulum!r}")
+    return pendulum
+
+
+def force_from(kappa, extension, extension_error, lever=(0.0, 0.0, 0.0)):
+    """[F, u(F)] with F = kappa (extension + R'), lever = (R', u(R'), cov(kappa, R')).
+    R' is 0 (short pendulum) or the bead radius (long pendulum): the nominal one, taken as known, or the
+    one fitted with kappa (with its error and its covariance with kappa)."""
+    R, R_error, cov = lever
+    length = extension + R
+    force = kappa[0] * length
+    variance = (length * kappa[1]) ** 2 + kappa[0] ** 2 * (extension_error ** 2 + R_error ** 2) \
+        + 2 * kappa[0] * length * cov
+    return np.array([force, np.sqrt(variance) if variance >= 0 else np.nan])
+
+
 class SingleBeadMeasurement:
 
     def __init__(
@@ -200,11 +231,15 @@ class SingleBeadMeasurement:
         ref_subtracted=False,
         offset_subtracted=False,
         kT=4.1,
+        pendulum="short",
+        radius_fit=None,
     ):
         self.fs = float(fs)
+        self.radius_fit = radius_fit  # (CV, eta) on the long pendulum: R fitted with a log-normal prior
         self.ax = int(ax)
         self.radius = float(radius)
         self.kT = float(kT)
+        self.pendulum = check_pendulum(pendulum)
         self.trace = trace
         self.refbead = bool(refbead)
         self.ref_subtracted = bool(ref_subtracted)
@@ -316,7 +351,7 @@ class SingleBeadMeasurement:
             )
 
         kT = self.kT if kT is None else float(kT)
-        options = (kT, correct_tracking_error, getattr(self, "noise_prior", None))
+        options = self.eom_options(correct_tracking_error, kT)
         if self.outdated["eom"] or self._eom_options != options:
             self._EoMparams.clear()
             self._force.clear()
@@ -333,6 +368,25 @@ class SingleBeadMeasurement:
 
         return kappa, gamma, self._EoMparams[method]
 
+    def eom_options(self, correct_tracking_error=False, kT=None):
+        """What the cached PSD/AV/HV fits depend on besides the trace."""
+        kT = self.kT if kT is None else float(kT)
+        return (kT, correct_tracking_error, getattr(self, "noise_prior", None), getattr(self, "pendulum", "short"),
+                getattr(self, "radius_fit", None))
+
+    def lever(self, method=None):
+        """Pendulum length beyond the extension, (R', u(R'), cov(kappa, R')) with F = kappa (L + R'):
+        0 on the short axis; on the long axis the radius fitted by `method` (radius_fit set) or the nominal
+        radius. Without a method: the nominal R' only (what the fits depend on)."""
+        if getattr(self, "pendulum", "short") != "long":
+            return 0.0 if method is None else (0.0, 0.0, 0.0)
+        if method is None:
+            return self.radius
+        r = self._EoMparams.get(method, {})
+        if "R" in r:
+            return (r["R"], r["R_error"], r.get("k_R_cov", 0.0))
+        return (self.radius, 0.0, 0.0)
+
     def _fit(self, method, correct_tracking_error=False, kT=None):
         """Run one PSD/AV/HV fit of this trace; return the fitted tweezepy estimator."""
         trace = self.trace[self.ax]
@@ -345,13 +399,24 @@ class SingleBeadMeasurement:
         if method == "HV":
             estimator = tp.HV
 
+        geometry = None
+        if getattr(self, "pendulum", "short") == "long":  # the two-mode model needs the tether length
+            L = self.get_extension()["mean"]
+            if not np.isfinite(L) or L <= 0:
+                raise np.linalg.LinAlgError("The long pendulum needs a positive extension.")
+            geometry = (float(L), self.radius)
+        # long pendulum: fit R (both drags from R and eta) with a log-normal prior from the nominal R and CV
+        fit = getattr(self, "radius_fit", None)
+        radius_prior = (self.radius, *fit) if geometry is not None and fit is not None else None
         try:
             est = estimator(self.trace[self.ax], fsample=self.fs)
             prior = getattr(self, "noise_prior", None)
             if prior is not None:  # white tracking noise fitted with its prior from the reference beads
-                est.mlefit(radius=self.radius, kT=kT, noise_prior=prior)
+                est.mlefit(radius=self.radius, kT=kT, noise_prior=prior, long_pendulum_geometry=geometry,
+                           radius_prior=radius_prior)
             else:
-                est.mlefit(radius=self.radius, tracking_error=correct_tracking_error, kT=kT)
+                est.mlefit(radius=self.radius, tracking_error=correct_tracking_error, kT=kT,
+                           long_pendulum_geometry=geometry, radius_prior=radius_prior)
         except (ZeroDivisionError, ValueError, FloatingPointError) as error:
             # e.g. a plateau too short for AV/HV; callers treat LinAlgError as one failed fit
             raise np.linalg.LinAlgError(f"Fit failed: {error}") from error
@@ -393,6 +458,7 @@ class SingleBeadMeasurement:
         record.update(k=kappa[0], k_error=kappa[1], force=force[0], force_error=force[1],
                       n_points=len(est.data["x"]))
         record.update({key: est.results.get(key, np.nan) for key in ("e", "e_error", "noise_pull")})
+        record.update({key: est.results.get(key, np.nan) for key in ("R", "R_error", "radius_pull")})
         return record
 
     def get_force(self, method, correct_tracking_error=False):
@@ -403,14 +469,7 @@ class SingleBeadMeasurement:
         kappa, _, _ = self.get_EoM_parameters(method, correct_tracking_error)
         if method not in self._force.keys() or self.outdated["force"]:
             zpos = self.get_extension()
-            self._force[method] = np.array([0.0, 0.0])
-
-            self._force[method][0] = kappa[0] * zpos["mean"]
-            zmean = zpos["mean"] if zpos["mean"] != 0 else np.nan
-            k0 = kappa[0] if kappa[0] != 0 else np.nan
-            self._force[method][1] = np.abs(self._force[method][0]) * np.sqrt(
-                (zpos["stderr"] / zmean) ** 2 + (kappa[1] / k0) ** 2
-            )
+            self._force[method] = force_from(kappa, zpos["mean"], zpos["stderr"], self.lever(method))
 
             self.outdated["force"] = False
 
@@ -469,9 +528,13 @@ class MultiBeadMeasurement(MutableMapping):
         refbead_ids=None,
         bead_radius=500.0,
         kT=4.1,
+        pendulum="short",
+        radius_fit=None,
     ):
 
         self.fs = float(fs)
+        self.pendulum = check_pendulum(pendulum)
+        self.radius_fit = radius_fit  # (CV, eta): fit R on the long pendulum, see SingleBeadMeasurement
         self.mag_pos = float(mag_pos)
         self.mag_rot = float(mag_rot)
         self.ax = int(ax)
@@ -498,7 +561,8 @@ class MultiBeadMeasurement(MutableMapping):
         self.bead = {}
 
         for id, trace in zip(self.bead_ids, self.traces):
-            self.bead[id] = SingleBeadMeasurement(self.fs, self.ax, trace, self.radius, kT=self.kT)
+            self.bead[id] = SingleBeadMeasurement(self.fs, self.ax, trace, self.radius, kT=self.kT,
+                                                  pendulum=self.pendulum, radius_fit=self.radius_fit)
 
         self.ref_subtracted = False
         self.refbead_ids = refbead_ids
@@ -639,15 +703,11 @@ class MultiBeadMeasurement(MutableMapping):
             kappas, _ = self.get_EoM_parameters(method, onlygoodbeads=onlygoodbeads)
             zpos = self.get_extensions(onlygoodbeads=onlygoodbeads)
             self.force[method] = np.empty_like(kappas)
-            for kappa, force, z_m, z_e in zip(
-                kappas, self.force[method], zpos["mean"], zpos["stderr"]
+            beads = [b for b in self.bead.values() if not b.refbead and ((not onlygoodbeads) or b.good)]
+            for bead, kappa, force, z_m, z_e in zip(
+                beads, kappas, self.force[method], zpos["mean"], zpos["stderr"]
             ):
-                force[0] = kappa[0] * z_m
-                zm_safe = z_m if z_m != 0 else np.nan
-                k0_safe = kappa[0] if kappa[0] != 0 else np.nan
-                force[1] = np.abs(force[0]) * np.sqrt(
-                    (z_e / zm_safe) ** 2 + (kappa[1] / k0_safe) ** 2
-                )
+                force[:] = force_from(kappa, z_m, z_e, bead.lever(method))
 
         return self.force[method]
 

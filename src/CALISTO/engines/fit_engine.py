@@ -148,6 +148,7 @@ def fit_double_exp_multiplicative(
     seed=0,
     max_local_iter=500,
     eps=1e-12,
+    n_refine=10,  # local refinements from the best random starts
 ):
     """
     Fit y(t) = A exp(-t/tau_f) + B exp(-t/tau_s), with:
@@ -202,26 +203,29 @@ def fit_double_exp_multiplicative(
 
     def solve_for_fixed_w(w):
         # --- global random search for a good start in 2D ---
-        best_uv = None
-        best_val = np.inf
+        starts = []
         for _ in range(n_inits):
             u = rng.uniform(loglo, loghi)
             # sample delta=tau_s-tau_f in log-space via v
             v = rng.uniform(np.log(eps), loghi)
             uv = np.array([u, v], float)
-            val = objective_uv(uv, w)
-            if val < best_val:
-                best_val = val
-                best_uv = uv
+            starts.append((objective_uv(uv, w), uv))
+        starts.sort(key=lambda s: s[0])
 
-        # --- local refinement (stable 2D) ---
-        res = minimize(
-            lambda z: objective_uv(z, w),
-            best_uv,
-            method="L-BFGS-B",
-            bounds=bounds,
-            options={"maxiter": max_local_iter},
-        )
+        # --- local refinement (stable 2D) from the best few starts ---
+        # one start can sit where tau_s ~ tau_f and B = 0: the objective is flat in v there and L-BFGS-B
+        # stays, returning a single exponential; the best of several refinements escapes it
+        res = None
+        for _, uv in starts[:n_refine]:
+            r = minimize(
+                lambda z: objective_uv(z, w),
+                uv,
+                method="L-BFGS-B",
+                bounds=bounds,
+                options={"maxiter": max_local_iter},
+            )
+            if res is None or r.fun < res.fun:
+                res = r
         uv_opt = res.x
         tau_f, tau_s = _taus_from_uv(uv_opt[0], uv_opt[1])
         A, B = _weighted_nnls_AB(t, y, tau_f, tau_s, w, eps=eps)

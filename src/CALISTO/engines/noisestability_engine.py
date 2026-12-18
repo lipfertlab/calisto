@@ -6,10 +6,10 @@ from .. import tweezepy as tp
 from ..tweezepy.allanvar import m_generator, noise_id
 from .engine import BeadType
 
-# Same rule as the original paper states before it trusts noise_id for the
-# degrees of freedom (allanvar.avar / hadamardvar.hvar: N // m > 32). With fewer
-# averaged values the lag-1 autocorrelation is too noisy
-MIN_AVERAGED_VALUES = 32
+# noise_id is trusted only with more than MIN_AVERAGED averaged values (also the rule for the degrees of
+# freedom in allanvar.avar / hadamardvar.hvar and for which AV/HV points enter the fits); 64, not the
+# original 32, to cut the estimator noise of the lag-1 autocorrelation
+from ..tweezepy.allanvar import MIN_AVERAGED as MIN_AVERAGED_VALUES 
 
 # A trapped bead is an Ornstein-Uhlenbeck process: Lorentzian spectrum, power-law exponent 0 (white) below
 # the corner frequency and -2 above it. Below -2: drift or a
@@ -187,7 +187,7 @@ def scale_detail(trace, fs):
     Returns {"AV": (taus, variance, yerr), "HV": (...), "alpha": (taus, alpha, tested)}. The variances and
     their errors come from the same tweezepy estimators the force fits use (Greenhall edf, Gamma-distributed
     variance, yerr = its standard deviation). alpha is the noise exponent at every octave averaging time
-    with at least 32 averaged values (NaN where it cannot be estimated); tested marks the times with more
+    with at least MIN_AVERAGED_VALUES averaged values (NaN where it cannot be estimated); tested marks the times with more
     than MIN_AVERAGED_VALUES averaged values, the ones the test uses.
     """
     trace = np.asarray(trace, dtype=float)
@@ -202,7 +202,7 @@ def scale_detail(trace, fs):
         except (ValueError, ZeroDivisionError, FloatingPointError):
             pass
     m = m_generator(len(trace), taus="octave")
-    m = m[len(trace) // m >= 32]  # noise_id needs at least 32 averaged values
+    m = m[len(trace) // m >= MIN_AVERAGED_VALUES]
     alpha = np.full(len(m), np.nan)
     for i, mj in enumerate(m):
         try:

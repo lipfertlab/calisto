@@ -4,4 +4,4 @@ Default:
   bead_z_position_to_nanometers: 1.0
   magnet_position_to_millimeters: 1.0
   magnet_time_to_seconds: 1.0
-  variance_axis: x
+  field_axis: x

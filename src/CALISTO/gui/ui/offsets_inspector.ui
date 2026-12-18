@@ -135,8 +135,11 @@
           <item row="0" column="0">
            <widget class="QLabel" name="valueLabel">
             <property name="text">
-             <string>All magnetic beads:</string>
+             <string>All beads:</string>
          </property>
+            <property name="toolTip">
+             <string>One offset for every magnetic bead</string>
+            </property>
             <property name="buddy">
              <cstring>valueSpin</cstring>
             </property>

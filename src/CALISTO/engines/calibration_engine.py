@@ -1,7 +1,7 @@
 # CALISTO — Copyright (C) 2026 Alptuğ Ulugöl and Stefanie Pritzl
 # Licensed under the GNU General Public License v3.0 — see LICENSE
 import numpy as np
-from .engine import BeadType, MultiBeadMeasurement
+from .engine import BeadType, MultiBeadMeasurement, water_viscosity
 from . import parallel_fits
 from .fit_engine import fit_double_exp_multiplicative, fit_wlc_multiplicative, wlcfunc
 from .mtstats import mean_with_error
@@ -22,6 +22,19 @@ def _build_key(bead_pos, zmag_pos, reference_clean, offsets, refmask, include, o
             include[refmask].tobytes(), options)
 
 
+def measurement_options(sm):
+    """(fs, axis, R, kT, pendulum, radius_fit) of every plateau measurement. radius_fit = (CV, eta) on the
+    long pendulum with a radius CV: R is fitted there with a log-normal prior; eta is the user's viscosity
+    or water at the temperature. None elsewhere (nominal R)."""
+    temperature, pendulum = sm.get_state("temperature"), sm.get_state("pendulum") or "short"
+    cv, eta = sm.get_state("bead_radius_cv"), sm.get_state("viscosity")
+    radius_fit = None
+    if pendulum == "long" and cv and temperature is not None:
+        radius_fit = (float(cv), float(eta) if eta else water_viscosity(temperature))
+    kT = None if temperature is None else 1.3806503e-2 * temperature
+    return (sm.get_state("fsample"), sm.get_state("axis"), sm.get_state("bead_radius"), kT, pendulum, radius_fit)
+
+
 def _build_one(bead_pos, pl, zmag_pos, reference_clean, offsets, refmask, include_pid, options):
     """One plateau's MultiBeadMeasurement with the reference subtracted (pure; also runs in a worker)."""
     allBeads = np.arange(bead_pos.shape[1])
@@ -35,7 +48,7 @@ def _build_one(bead_pos, pl, zmag_pos, reference_clean, offsets, refmask, includ
     traces[:, 2, :] -= offsets[:, None]
     m = MultiBeadMeasurement(
         options[0], zmag_pos[pl].mean(), 0.0, options[1], traces,
-        allBeads, allBeads[refmask], bead_radius=options[2], kT=options[3],
+        allBeads, allBeads[refmask], bead_radius=options[2], kT=options[3], pendulum=options[4], radius_fit=options[5],
     )
     for bid in allBeads:
         m[bid].good = bool(include_pid[bid])
@@ -63,8 +76,7 @@ def measurement_job(state_manager):
         return None
     offsets = np.nan_to_num(specs["Offset"].to_numpy(dtype=float))
     include = sm.get_state("inclusion") & specs["Include"].to_numpy()[:, None]
-    options = (sm.get_state("fsample"), sm.get_state("axis"), sm.get_state("bead_radius"),
-               1.3806503e-2 * sm.get_state("temperature"))
+    options = measurement_options(sm)
     if None in options[:3] or include.shape[1] != len(plateaus):
         return None
     return (bead_pos, plateaus, sm.get_state("mag_pos"), sm.get_state("reference_clean"), offsets,
@@ -97,9 +109,7 @@ def prepare_multibeadmeasurement(state_manager):
     refmask = types == BeadType.REFERENCE
     assert refmask.any(), "No reference beads found in bead_specs."
     include = state_manager.get_state("inclusion") & bead_spec["Include"].to_numpy()[:, None]
-    options = (state_manager.get_state("fsample"), state_manager.get_state("axis"),
-               state_manager.get_state("bead_radius"),
-               1.3806503e-2 * state_manager.get_state("temperature"))
+    options = measurement_options(state_manager)
     # reference beads with tracking glitches interpolated (Reference beads page), or None for the raw traces
     reference_clean = state_manager.get_state("reference_clean")
     sources = (bead_pos, plateaus, zmag_pos, reference_clean)
@@ -125,17 +135,17 @@ def prepare_multibeadmeasurement(state_manager):
                     if changed_offsets[bid]:
                         bead._extension = None
                         bead._force.clear()
-                        if bead.ax == 2:
+                        if bead.ax == 2 or bead.lever():  # the fits use z (axis z, or L on the long pendulum)
                             bead._EoMparams.clear()
-            m.fs, m.ax, m.radius, m.kT = options
+            m.fs, m.ax, m.radius, m.kT, m.pendulum, m.radius_fit = options
             for bid, bead in m.bead.items():
                 bead.good = bool(include[bid, pid])
                 if changed_options:
-                    bead.fs, bead.ax, bead.radius, bead.kT = options
+                    bead.fs, bead.ax, bead.radius, bead.kT, bead.pendulum, bead.radius_fit = options
                     bead._EoMparams.clear()
                     bead._force.clear()
             if changed_options or changed_selection or changed_offsets.any():
-                if changed_options or (changed_offsets.any() and options[1] == 2):
+                if changed_options or (changed_offsets.any() and (options[1] == 2 or options[4] == "long")):
                     m.fit_failures.clear()
                 m.extension.clear()
                 m.force.clear()
@@ -577,6 +587,9 @@ def export_all_bead_data(path, state_manager):
                     f"Tracking_Noise_{method}": params.get("e", np.nan),
                     f"Tracking_Noise_Error_{method}": params.get("e_error", np.nan),
                     f"Tracking_Noise_Pull_{method}": params.get("noise_pull", np.nan),
+                    f"Bead_Radius_{method}": params.get("R", np.nan),
+                    f"Bead_Radius_Error_{method}": params.get("R_error", np.nan),
+                    f"Bead_Radius_Pull_{method}": params.get("radius_pull", np.nan),
                 })
             for method, check in checks[bead_id]["methods"].items():
                 bead_data.update({

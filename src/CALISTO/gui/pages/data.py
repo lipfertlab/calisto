@@ -27,7 +27,7 @@ REQUIRED = {  # state key: what the user is told when it is missing
     "bead_radius": "the bead radius",
     "bead_radius_cv": "the radius CV",
     "temperature": "the temperature",
-    "axis": "the variance axis",
+    "axis": "the magnetic field axis",
 }
 
 
@@ -116,6 +116,9 @@ class DataPage(QWidget):
         ui.axisCombo.setCurrentIndex(-1)
         ui.axisCombo.setPlaceholderText("Choose")
         ui.axisCombo.currentIndexChanged.connect(self._axis_changed)
+        ui.pendulumCombo.currentIndexChanged.connect(self._axis_changed)
+        ui.viscositySpin.valueChanged.connect(lambda v: self._set_value("viscosity", v * 1e-9))  # mPa s -> pN s/nm²
+        ui.viscositySpin.installEventFilter(self)
         ui.continueButton.clicked.connect(self._continue)
         from ..settings import preference  # defaults of a new analysis (Settings ▸ New Analyses)
         ui.cvSpin.setValue((preference("radius_cv") or 0) * 100)
@@ -129,8 +132,14 @@ class DataPage(QWidget):
                            lambda v, n=name, s=spin: f"{n} {s.specialValueText() if v == s.minimum() else loc.toString(v)}",
                            spin.value, spin.setValue, merge=name)
         record_changes(self.undo_stack, ui.axisCombo.currentIndexChanged,
-                       lambda i: f"Axis {ui.axisCombo.itemText(i)}", ui.axisCombo.currentIndex,
+                       lambda i: f"Field Axis {ui.axisCombo.itemText(i)}", ui.axisCombo.currentIndex,
                        ui.axisCombo.setCurrentIndex)
+        record_changes(self.undo_stack, ui.pendulumCombo.currentIndexChanged,
+                       lambda i: f"{ui.pendulumCombo.itemText(i)} Pendulum", ui.pendulumCombo.currentIndex,
+                       ui.pendulumCombo.setCurrentIndex)
+        record_changes(self.undo_stack, ui.viscositySpin.valueChanged,
+                       lambda v: f"Viscosity {ui.viscositySpin.specialValueText() if v == 0 else loc.toString(v)}",
+                       ui.viscositySpin.value, ui.viscositySpin.setValue, merge="Viscosity")
         self._format_changed(True)
         state_manager.stateChanged.connect(self._state_changed)
         self._state_changed(state_manager._state)
@@ -277,7 +286,8 @@ class DataPage(QWidget):
         if changed:
             for role, path in list(self._paths.items()):  # unit factors changed: read the files again
                 self._load(role, path)
-        axis = self.state_manager.get_state("config")[setup].get("variance_axis")
+        entry = self.state_manager.get_state("config")[setup]
+        axis = entry.get("field_axis", entry.get("variance_axis"))  # older config files: variance_axis
         if axis in ("x", "y"):
             self.ui.axisCombo.setCurrentIndex("xy".index(axis))
             self.ui.axisNote.setText(f"Default of setup {setup}")
@@ -303,10 +313,15 @@ class DataPage(QWidget):
             self.state_manager.delete_state(key)
         self.state_manager.set_state("measurements_outdated", True)
 
-    def _axis_changed(self, index):
-        if index >= 0:
-            self.state_manager.set_state("axis", index)
-            self.state_manager.set_state("measurements_outdated", True)
+    def _axis_changed(self, _index=None):
+        """Field axis and calibration axis give the fitted camera axis: the field axis on the short
+        pendulum, the other lateral axis on the long pendulum."""
+        field, long = self.ui.axisCombo.currentIndex(), self.ui.pendulumCombo.currentIndex() == 1
+        self.state_manager.set_state("pendulum", "long" if long else "short")
+        if field >= 0:
+            self.state_manager.set_state("field_axis", field)
+            self.state_manager.set_state("axis", 1 - field if long else field)
+        self.state_manager.set_state("measurements_outdated", True)
 
     # canvas ------------------------------------------------------------------
     def _update_preview(self, state):

@@ -18,6 +18,11 @@ from .plateaus import blend, plateau_shading
 COLUMNS = ["Bead", "Show", "Type", "Include"]
 BEAD, SHOW, TYPE, INCLUDE = range(len(COLUMNS))
 AXES = "XYZ"
+# beads drawn when data are loaded; more by the Show filters or column. Each shown bead is three curves, and
+# repainting a curve costs a few ms: 10 beads keep zooming smooth, and more traces than distinguishable
+# colours cannot be told apart anyway (100 beads: about 1 s per repaint, the window seemed to hang)
+AUTO_SHOWN = 10
+TRACE_WIDTH = 1  # a cosmetic 1-px pen paints about 5 times faster than LINE_WIDTH with many curves
 
 
 def bead_envelopes(time, pos):
@@ -146,7 +151,10 @@ class TracesPage(QWidget):
         self._colour_magnet()
         self._shade()
         self._fill_table()
-        self.show_beads(self.filters["All"])
+        if self.ui.beadTable.rowCount() > AUTO_SHOWN:
+            self.show_beads(lambda b: b < AUTO_SHOWN)
+        else:
+            self.show_beads(self.filters["All"])
         self.panel.plot.fit_all()
 
     def _colour_magnet(self):
@@ -353,7 +361,7 @@ class TracesPage(QWidget):
         colour = bead_colour(bead, pal)
         if self.selected in self.shown and not chosen:  # opaque mix: translucent pens on long traces paint slowly
             colour = blend(colour, pal.color(QPalette.ColorRole.Base), 0.8)
-        pen = pg.mkPen(colour, width=LINE_WIDTH)
+        pen = pg.mkPen(colour, width=LINE_WIDTH if chosen else TRACE_WIDTH)
         for axis in range(len(AXES)):
             curve = self.curves.get((bead, axis))
             if curve is not None:

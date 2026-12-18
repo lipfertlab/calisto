@@ -12,10 +12,10 @@ from ..uiloader import secondary, style_header
 from ..plotstyle import EMPHASIS_WIDTH, LINE_WIDTH
 from .common import PlotPanel, build_panes
 
-DEFAULT_TOLERANCE = 2.5e-4  # mm, same defaults as before the redesign
-DEFAULT_MIN_SAMPLES = 1000
+DEFAULT_TOLERANCE = 3.5e-4  # mm
+DEFAULT_MIN_LENGTH = 15.0  # s
 COLUMNS = ["Plateau", "Magnet (mm)", "Start (s)", "Duration (s)", "Samples"]
-SNAPSHOT_KEYS = ("plateaus", "inclusion", "tolerance", "minplateau", "plateaus_edited")
+SNAPSHOT_KEYS = ("plateaus", "inclusion", "tolerance", "minplateau", "plateau_trim", "plateaus_edited")
 
 
 class PlateauEdit(QUndoCommand):
@@ -130,7 +130,7 @@ class PlateausPage(QWidget):
         # or at once on Return / leaving the field
         self._timer = QTimer(self, singleShot=True, interval=1000)
         self._timer.timeout.connect(self._detect)
-        for spin in (ui.toleranceSpin, ui.minLengthSpin):
+        for spin in (ui.toleranceSpin, ui.minLengthSpin, ui.trimSpin):
             spin.valueChanged.connect(self._timer.start)
             spin.editingFinished.connect(self._detect_now)
         ui.continueButton.clicked.connect(self.finished)
@@ -158,8 +158,10 @@ class PlateausPage(QWidget):
         if sm.get_state("mag_pos") is None or not fs:
             return
         tolerance = sm.get_state("tolerance") or DEFAULT_TOLERANCE
-        min_samples = sm.get_state("minplateau") or DEFAULT_MIN_SAMPLES
-        for spin, value in ((self.ui.toleranceSpin, tolerance * 1000), (self.ui.minLengthSpin, min_samples / fs)):
+        min_samples = sm.get_state("minplateau") or int(round(DEFAULT_MIN_LENGTH * fs))
+        trim = sm.get_state("plateau_trim") or 0
+        for spin, value in ((self.ui.toleranceSpin, tolerance * 1000), (self.ui.minLengthSpin, min_samples / fs),
+                            (self.ui.trimSpin, trim / fs)):
             spin.blockSignals(True)
             spin.setValue(value)
             spin.blockSignals(False)
@@ -177,8 +179,10 @@ class PlateausPage(QWidget):
         sm = self.state_manager
         tolerance = self.ui.toleranceSpin.value() / 1000  # µm on screen, mm in the state
         min_samples = int(round(self.ui.minLengthSpin.value() * sm.get_state("fsample")))
-        plateaus = engine.identify_plateaus(sm.get_state("mag_pos"), tolerance, min_samples)
-        after = {"plateaus": plateaus, "tolerance": tolerance, "minplateau": min_samples, "plateaus_edited": 0,
+        trim = int(round(self.ui.trimSpin.value() * sm.get_state("fsample")))
+        plateaus = engine.identify_plateaus(sm.get_state("mag_pos"), tolerance, min_samples, trim)
+        after = {"plateaus": plateaus, "tolerance": tolerance, "minplateau": min_samples, "plateau_trim": trim,
+                 "plateaus_edited": 0,
                  # new plateaus reset every per-plateau inclusion, as before the redesign; Undo brings them back
                  "inclusion": engine.get_bead_inclusion_array(sm, plateaus)}
         if sm.get_state("plateaus") is None:
@@ -203,7 +207,8 @@ class PlateausPage(QWidget):
             sm.set_state(key, value)
         fs = sm.get_state("fsample")
         for spin, value in ((self.ui.toleranceSpin, snapshot["tolerance"] * 1000),
-                            (self.ui.minLengthSpin, snapshot["minplateau"] / fs)):
+                            (self.ui.minLengthSpin, snapshot["minplateau"] / fs),
+                            (self.ui.trimSpin, (snapshot.get("plateau_trim") or 0) / fs)):
             spin.blockSignals(True)
             spin.setValue(value)
             spin.blockSignals(False)
